@@ -134,6 +134,20 @@ in {
       export PATH="$PATH:$HOME/.local/bin:/opt/zerobrew/bin"
       eval "$(mise activate zsh)"
 
+      # Pin omp to the newest released version (never "latest"): resolves the
+      # version, then writes it to the global mise config and installs it.
+      # Interactive function: no `set -e` (would kill the shell), so every
+      # step is checked explicitly and failures return non-zero.
+      mlou() {
+        local versions latest
+        versions=$(mise ls-remote github:can1357/oh-my-pi --minimum-release-age=0) \
+          || { printf 'mlou: mise ls-remote failed\n' >&2; return 1; }
+        latest=$(printf '%s\n' "''${versions}" | tail -n1)
+        [[ -n "''${latest}" ]] || { printf 'mlou: no omp versions found\n' >&2; return 1; }
+        printf 'omp -> %s\n' "''${latest}" >&2
+        mise use -g "github:can1357/oh-my-pi@''${latest}" --minimum-release-age=0
+      }
+
       # Ruby — `gem env user_gemhome` boots a whole ruby interpreter (~180 ms)
       # on every shell, so cache its answer and re-ask only when ruby changes.
       if command -v gem >/dev/null 2>&1; then

@@ -15,7 +15,6 @@ in {
     kitty
     lazygit
     lazydocker
-    mise
     starship
     zoxide
   ];

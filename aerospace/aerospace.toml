@@ -71,7 +71,7 @@ alt-v = 'layout floating tiling'
 alt-f = 'fullscreen'
 
 # Screenshots (hypr: alt+SHIFT+S region shot)
-alt-shift-s = 'exec-and-forget screencapture -i -c'
+# alt-shift-s = 'exec-and-forget screencapture -i -c'
 
 # hypr alt+Tab cycles groups; the closest model here is depth-first traversal.
 alt-tab = 'focus dfs-next'
