@@ -43,7 +43,7 @@ disabledExtensions: []
 github:
   enabled: true
 secrets:
-  enabled: true
+  enabled: on
 retry:
   fallbackChains:
     web:
@@ -72,6 +72,8 @@ retry:
       - web/google
       - web/mojeek
       - web/hosted
+  waitForUsageReset: true
+  maxDelayMs: 0
 astGrep:
   enabled: true
 dev:

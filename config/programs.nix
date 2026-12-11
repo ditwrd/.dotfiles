@@ -224,6 +224,7 @@ in {
         [[ -s $_awsd_init_cache ]] && source "$_awsd_init_cache"
         unset _awsd_init_cache
       fi
+      [ -r "$HOME/.config/toolbox/hooks.zsh" ] && . "$HOME/.config/toolbox/hooks.zsh"
       # export ZELLIJ_AUTO_ATTACH=true
       # eval "$(zellij setup --generate-auto-start zsh)"
       source ~/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh
