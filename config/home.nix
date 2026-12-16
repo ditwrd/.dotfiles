@@ -9,6 +9,12 @@
 }: let
   dotfiles = "${config.home.homeDirectory}/projects/personal/.dotfiles";
   link = path: config.lib.file.mkOutOfStoreSymlink "${dotfiles}/${path}";
+  # tern reads settings from ~/Library/Application Support/Tern on macOS and
+  # ~/.config/tern elsewhere.
+  ternDir =
+    if pkgs.stdenv.hostPlatform.isDarwin
+    then "Library/Application Support/Tern"
+    else ".config/tern";
 in {
   home.username = username;
   home.homeDirectory = homeDirectory;
@@ -27,7 +33,10 @@ in {
     ".config/kitty".source = link "kitty";
     ".config/herdr/config.toml".source = link "herdr/config.toml";
     ".config/herdr/plugins/config".source = link "herdr/plugins/config";
-    ".config/tern/settings.json".source = link "tern/settings.json";
+    "${ternDir}/settings.json".source = link "tern/settings.json";
+    "${ternDir}/plugins".source = link "tern/plugins";
+    "${ternDir}/clawdi/settings.json".source = link "tern/clawdi/settings.json";
+    "${ternDir}/clawdi/pattern.json".source = link "tern/clawdi/pattern.json";
     ".omp/agent/config.yml".source = link "omp/config.yml";
     ".omp/agent/mcp.json".source = link "omp/mcp.json";
     ".omp/agent/commands".source = link "omp/commands";

@@ -25,10 +25,6 @@ in {
     hms = "home-manager switch -b backup --flake ${config.home.homeDirectory}/projects/personal/.dotfiles#${attrName}";
   };
 
-  # tern looks in ~/Library/Application Support on darwin, while home.nix
-  # symlinks its config to ~/.config/tern.
-  home.sessionVariables.TERN_CONFIG_DIR = "${config.home.homeDirectory}/.config/tern";
-
   # The keyboard on macOS is Karabiner-Elements, not kanata: kanata's macOS
   # backend needs a root grabber talking to the Karabiner VirtualHIDDevice
   # daemon, and its pinned driver protocol (v6.2.0) is rejected by the daemon

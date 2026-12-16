@@ -1,0 +1,364 @@
+/* fff-nav picker. Loaded as a global sheet, so every selector hangs off .fff-root.
+ * Colours come from the theme variables; the fallbacks only matter when a
+ * variable is missing. Light and dark both work because the mixes are made
+ * from the theme's own ink and accent. */
+.fff-root {
+	position: fixed;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	justify-content: center;
+	align-items: flex-start;
+	padding-top: 12vh;
+	background: var(--dim, rgba(0, 0, 0, 0.3));
+	font-family: var(--sans, system-ui, sans-serif);
+	font-size: 13px;
+	line-height: 1.35;
+	color: var(--t1, #1b1c20);
+}
+
+/* Card */
+.fff-root .fff-card {
+	width: min(680px, 92vw);
+	max-height: 70vh;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	border-radius: var(--r-panel, 14px);
+	border: 1px solid var(--l3, rgba(127, 127, 127, 0.3));
+	background: var(--pop-face, var(--card, #fff));
+	box-shadow: 0 18px 48px color-mix(in srgb, var(--ink, #000) 24%, transparent);
+}
+
+/* Header: search glyph, input, count */
+.fff-root .fff-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 44px;
+	box-sizing: border-box;
+	padding: 0 12px;
+	border-bottom: 1px solid var(--l2, rgba(127, 127, 127, 0.22));
+}
+.fff-root .fff-search::before {
+	content: "⌕";
+	display: inline-block;
+	font-size: 16px;
+	color: var(--t3, #8a8a92);
+}
+.fff-root .fff-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	border: 0;
+	outline: none;
+	background: transparent;
+	font: inherit;
+	font-size: 15px;
+	color: var(--t1, #1b1c20);
+	padding: 0;
+}
+.fff-root .fff-input::placeholder { color: var(--t4, #999); }
+.fff-root .fff-count {
+	flex: 0 0 auto;
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 11px;
+	color: var(--t3, #8a8a92);
+	font-variant-numeric: tabular-nums;
+}
+
+/* List */
+.fff-root .fff-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	margin: 0;
+	padding: 4px 0;
+	list-style: none;
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+
+/* Gutter: 2ch wide in the mono face, so leaf and header connectors share one
+ * column. Holds the busy dot. */
+.fff-root .fff-gut {
+	flex: 0 0 2ch;
+	width: 2ch;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-family: var(--mono, ui-monospace, monospace);
+}
+.fff-root .fff-busy {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--ok, var(--accent, #3d6fff));
+	animation: fff-pulse 1.6s ease-in-out infinite;
+}
+@keyframes fff-pulse {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.35; }
+}
+
+/* Tree connectors, drawn in the mono face and kept visible */
+.fff-root .fff-tree {
+	flex: 0 0 auto;
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 12px;
+	color: var(--t3, #8a8a92);
+	white-space: pre;
+}
+
+/* Group and tab headers. Not bound, so they never take hover or selection. */
+.fff-root .fff-group,
+.fff-root .fff-tab {
+	display: flex;
+	align-items: center;
+	height: 26px;
+	box-sizing: border-box;
+	padding: 0 12px 0 0;
+	white-space: nowrap;
+	cursor: default;
+}
+.fff-root .fff-group { margin-top: 6px; }
+.fff-root .fff-group:first-child { margin-top: 0; }
+.fff-root .fff-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.fff-root .fff-group .fff-name {
+	font-size: 10.5px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--t3, #8a8a92);
+}
+.fff-root .fff-tab .fff-name {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--t2, #55575f);
+}
+.fff-root .fff-name-cur { color: var(--accent, #3d6fff); }
+.fff-root .fff-group .fff-detail,
+.fff-root .fff-tab .fff-detail {
+	margin-left: 8px;
+	font-size: 11px;
+	color: var(--t4, #b3b5bb);
+}
+
+/* Leaf rows: 28px tall, 12px side padding, soft full-row selection */
+.fff-root .fff-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	height: 28px;
+	box-sizing: border-box;
+	padding: 0 12px;
+	margin: 0 4px;
+	border-radius: var(--r-chip, 6px);
+	white-space: nowrap;
+	cursor: default;
+}
+.fff-root .fff-row:hover { background: var(--l1, rgba(127, 127, 127, 0.1)); }
+.fff-root .fff-sel,
+.fff-root .fff-sel:hover {
+	background: var(--l2, rgba(127, 127, 127, 0.22));
+}
+.fff-root .fff-sel::before {
+	content: "";
+	position: absolute;
+	left: -4px;
+	top: 6px;
+	bottom: 6px;
+	width: 2px;
+	border-radius: 2px;
+	background: var(--accent, #3d6fff);
+}
+
+/* Program chip, toned by kind. --tone is set per kind below. */
+.fff-root .fff-chip {
+	flex: 0 0 auto;
+	margin-right: 8px;
+	padding: 0 6px;
+	line-height: 16px;
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 10.5px;
+	border-radius: var(--r-chip, 6px);
+	border: 1px solid color-mix(in srgb, var(--tone, var(--t2, #55575f)) 30%, transparent);
+	background: color-mix(in srgb, var(--tone, var(--t2, #55575f)) 14%, transparent);
+	color: var(--tone, var(--t2, #55575f));
+}
+.fff-root .fff-k-editor { --tone: var(--tk-function, #2448c4); }
+.fff-root .fff-k-agent { --tone: var(--tk-keyword, #8a3fd6); }
+.fff-root .fff-k-build { --tone: var(--tk-number, #b25e00); }
+.fff-root .fff-k-runtime { --tone: var(--tk-string, #1d7f52); }
+.fff-root .fff-k-remote { --tone: var(--tk-type, #0b7894); }
+.fff-root .fff-k-infra {
+	--tone: color-mix(in srgb, var(--tk-type, #0b7894) 55%, var(--tk-string, #1d7f52));
+}
+.fff-root .fff-k-git {
+	--tone: color-mix(in srgb, var(--tk-number, #b25e00) 60%, var(--tk-operator, #c2335f));
+}
+.fff-root .fff-k-monitor,
+.fff-root .fff-k-pager { --tone: var(--t3, #8a8a92); }
+.fff-root .fff-k-database {
+	--tone: color-mix(in srgb, var(--tk-keyword, #8a3fd6) 50%, var(--t3, #8a8a92));
+}
+.fff-root .fff-k-shell { --tone: var(--t2, #55575f); }
+.fff-root .fff-k-other { --tone: var(--t1, #1b1c20); }
+.fff-root .fff-k-dir { --tone: var(--t3, #8a8a92); }
+
+/* Path: basename bold and never cut; the parent shrinks from the left with an
+ * ellipsis. The rtl trick puts the ellipsis at the start of the parent. */
+.fff-root .fff-path {
+	display: flex;
+	align-items: baseline;
+	min-width: 0;
+	flex: 1 1 0;
+	margin-right: 8px;
+	overflow: hidden;
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 12px;
+}
+.fff-root .fff-parent {
+	min-width: 0;
+	flex: 0 1 auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--t3, #8a8a92);
+}
+.fff-root .fff-base {
+	flex: 0 0 auto;
+	white-space: pre;
+	font-weight: 600;
+	color: var(--t1, #1b1c20);
+}
+
+/* Match highlight: accent colour and semibold, no block background */
+.fff-root .fff-hit {
+	color: var(--accent-ink, var(--accent, #2448c4));
+	font-weight: 600;
+}
+
+/* Muted secondary line; a single line that ellipsises */
+.fff-root .fff-sec {
+	flex: 0 1 auto;
+	max-width: 26%;
+	min-width: 0;
+	margin-left: 10px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11.5px;
+	color: var(--t3, #8a8a92);
+}
+
+/* Status, pin and current markers */
+.fff-root .fff-status {
+	flex: 0 0 auto;
+	margin-left: 8px;
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 10.5px;
+	color: var(--bad, #c2335f);
+}
+.fff-root .fff-pin {
+	flex: 0 0 auto;
+	margin-left: 8px;
+	font-size: 10.5px;
+	color: var(--t3, #8a8a92);
+}
+.fff-root .fff-cur {
+	flex: 0 0 auto;
+	margin-left: 8px;
+	font-size: 10.5px;
+	font-weight: 600;
+	color: var(--accent, #3d6fff);
+}
+
+/* Session crumb: session · tab, flat mode only, pushed to the right */
+.fff-root .fff-crumb {
+	flex: 0 0 auto;
+	min-width: 0;
+	max-width: 22%;
+	margin-left: auto;
+	padding: 1px 6px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11px;
+	color: var(--t3, #8a8a92);
+	background: var(--l1, rgba(127, 127, 127, 0.1));
+	border-radius: var(--r-chip, 6px);
+}
+
+/* "more" footer row, not selectable */
+.fff-root .fff-more {
+	display: flex;
+	align-items: center;
+	height: 24px;
+	box-sizing: border-box;
+	padding: 0 12px;
+	font-size: 11.5px;
+	color: var(--t3, #8a8a92);
+}
+
+/* Empty state: no matches, with tips */
+.fff-root .fff-empty {
+	padding: 14px 12px 6px;
+	font-size: 13px;
+	color: var(--t2, #55575f);
+}
+.fff-root .fff-tiphead {
+	padding: 10px 12px 4px;
+	font-size: 10.5px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--t3, #8a8a92);
+}
+.fff-root .fff-tip {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 26px;
+	padding: 0 12px;
+	color: var(--t2, #55575f);
+}
+.fff-root .fff-tipnote {
+	font-size: 12px;
+	color: var(--t3, #8a8a92);
+}
+
+/* Keyboard keys in the footer and tips */
+.fff-root .fff-kbd {
+	display: inline-block;
+	min-width: 16px;
+	padding: 0 5px;
+	line-height: 16px;
+	text-align: center;
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 10.5px;
+	color: var(--t2, #55575f);
+	background: var(--l1, rgba(127, 127, 127, 0.1));
+	border: 1px solid var(--l3, rgba(127, 127, 127, 0.3));
+	border-radius: var(--r-chip, 6px);
+}
+
+/* Footer hints */
+.fff-root .fff-foot {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	height: 34px;
+	box-sizing: border-box;
+	padding: 0 12px;
+	border-top: 1px solid var(--l2, rgba(127, 127, 127, 0.22));
+	font-size: 11px;
+	color: var(--t3, #8a8a92);
+}
+.fff-root .fff-hint {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}

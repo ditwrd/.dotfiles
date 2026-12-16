@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  luau:
+    name: Luau tests and analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          install_args: "luau github:JohnnyMorganz/luau-lsp"
+
+      - name: Run Luau tests
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          tests=(tests/*_test.luau)
+          if (( ${#tests[@]} == 0 )); then
+            echo "::error::no tests/*_test.luau files found" >&2
+            exit 1
+          fi
+          for test in "${tests[@]}"; do
+            echo "== ${test}"
+            luau "${test}"
+          done
+
+      - name: Analyze with luau-lsp
+        run: >
+          luau-lsp analyze
+          --definitions=tests/tern_stub.d.luau
+          window.luau ui.luau lib/*.luau
+
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          install_args: rust
+
+      - name: Check formatting
+        working-directory: helper
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: helper
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        working-directory: helper
+        run: cargo test --locked
+
+  workflows:
+    name: Lint workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          install_args: "actionlint shellcheck zizmor"
+
+      - name: actionlint
+        run: actionlint
+
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor --format plain .github

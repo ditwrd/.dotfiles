@@ -1,7 +1,7 @@
 {
   "theme": "Dark",
   "reduce_motion": "on",
-  "font_size": 16,
+  "font_size": 17,
   "antialias": false,
   "renderer": "integrated",
   "keybinds": {
@@ -37,12 +37,29 @@
     "ctrl+space>shift+tab": "previous_pane",
     "ctrl+space>shift+w": "rename_session",
     "ctrl+space>shift+x": "close_tab",
-    "ctrl+space>space": "palette",
+    "ctrl+space>shift+p": "palette",
     "ctrl+space>tab": "next_pane",
     "ctrl+space>w": "switch_session",
     "ctrl+space>x": "close_pane",
-    "ctrl+space>z": "zoom"
+    "ctrl+space>z": "zoom",
+    "ctrl+space>space": "plugin.fff-nav.open"
   },
   "keymap": "tmux",
-  "keymap_prefix": "ctrl+space"
+  "keymap_prefix": "ctrl+space",
+  "layout": "Rail",
+  "font_family": "OpenMonoNerd-Regular",
+  "font_family_bold": "OpenMonoNerd-Bold",
+  "font_family_italic": "OpenMonoNerd-Italic",
+  "font_family_bold_italic": "OpenMonoNerd-BoldItalic",
+  "ui_font": "OpenMonoNerd-Regular",
+  "code_font": "OpenMonoNerd-Regular",
+  "tabs": "Vertical",
+  "tabs_autohide": true,
+  "global_tab_numbers": true,
+  "material": "Solid",
+  "opacity": 100,
+  "surface_chat": "Spine",
+  "chat_width": "Full",
+  "clawdi": true,
+  "contrast": "Always"
 }

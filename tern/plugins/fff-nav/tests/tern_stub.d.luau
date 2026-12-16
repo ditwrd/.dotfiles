@@ -1,0 +1,1 @@
+declare tern: any

@@ -1,0 +1,8 @@
+helper/target/
+.DS_Store
+prompt.md
+tern.d.luau
+target/
+notes/
+bin/
+NOTES.md

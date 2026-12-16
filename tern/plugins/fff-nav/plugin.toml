@@ -1,0 +1,10 @@
+schema = 1
+id = "fff-nav"
+name = "fff-nav"
+version = "0.1.0"
+description = "Fuzzy-jump to any terminal pane by its working directory, across every Tern session."
+window = "window.luau"
+styles = ["ui.css"]
+
+[ui.main]
+entry = "ui.luau"
