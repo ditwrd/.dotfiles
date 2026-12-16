@@ -124,7 +124,18 @@ in {
         compinit
       fi
     '';
-    initContent = ''
+    initContent = lib.mkMerge [
+      # macOS updates reset /etc/zshrc and drop the installer's Nix hook, so
+      # source it here too. Order 500 runs before compinit (550/570) so the
+      # NIX_PROFILES-based fpath is populated, and after /etc/zprofile's
+      # path_helper. The script's __ETC_PROFILE_NIX_SOURCED guard makes a
+      # second source a no-op; the -e guard keeps Linux unaffected.
+      (lib.mkOrder 500 ''
+        if [ -e '/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh' ]; then
+          . '/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh'
+        fi
+      '')
+      ''
       if [ -z "$SSH_AUTH_SOCK" ]; then
        eval `ssh-agent -s` &>/dev/null
        ssh-add ~/.config/sops-nix/secrets/ssh/personal/gh &>/dev/null
@@ -232,7 +243,8 @@ in {
 
       eval "$(wt config shell init zsh)"
 
-    '';
+    ''
+    ];
   };
 
   programs.fzf = {

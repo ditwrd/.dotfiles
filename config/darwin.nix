@@ -23,6 +23,8 @@ in {
   # matches this account's exported name; name it explicitly anyway.
   home.shellAliases = {
     hms = "home-manager switch -b backup --flake ${config.home.homeDirectory}/projects/personal/.dotfiles#${attrName}";
+    # Sync the fff-nav plugin repo into the dotfiles copy (a symlinked plugins dir blocks `tern plugin install`).
+    fffsync = "rsync -a --delete --exclude .git --exclude target --exclude helper/target --exclude tests --exclude 'notes*' --exclude bin --exclude .tern-origin.json ${config.home.homeDirectory}/projects/personal/tern-fff/ ${config.home.homeDirectory}/projects/personal/.dotfiles/tern/plugins/fff-nav/ && tern plugin reload fff-nav";
   };
 
   # The keyboard on macOS is Karabiner-Elements, not kanata: kanata's macOS

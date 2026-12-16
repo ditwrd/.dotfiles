@@ -26,8 +26,8 @@
 	overflow: hidden;
 	border-radius: var(--r-panel, 14px);
 	border: 1px solid var(--l3, rgba(127, 127, 127, 0.3));
-	background: var(--pop-face, var(--card, #fff));
-	box-shadow: 0 18px 48px color-mix(in srgb, var(--ink, #000) 24%, transparent);
+	background: var(--bg-4, #fff);
+	box-shadow: 0 18px 48px color-mix(in srgb, #000 24%, transparent);
 }
 
 /* Header: search glyph, input, count */
