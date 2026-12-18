@@ -2,7 +2,7 @@
   "theme": "Dark",
   "reduce_motion": "on",
   "layout": "Rail",
-  "font_size": 15,
+  "font_size": 16,
   "font_family": "OpenMonoNerd-Regular",
   "font_family_bold": "OpenMonoNerd-Bold",
   "font_family_italic": "OpenMonoNerd-Italic",

@@ -17,6 +17,7 @@ export type Entry = {
 	title: string,
 	focused: boolean,
 	busy: boolean,
+	host_down: string?, -- connection state of a remote host that is not "connected"; nil otherwise
 	at_prompt: boolean?, -- nil = unknown (dir entries, or no shell integration)
 	command: string, -- what runs in the pane: running line, else launch command; "" if none
 	last_status: number?, -- exit status of the last command, when idle at a prompt and not 0
@@ -208,8 +209,12 @@ function M.detail(e: Entry): string
 end
 
 -- Stable across restarts: session name and cwd, not ids.
+function M.key_of(session_name: string, cwd: string): string
+	return session_name .. "\t" .. cwd
+end
+
 function M.pin_key(e: Entry): string
-	return e.session_name .. "\t" .. e.cwd
+	return M.key_of(e.session_name, e.cwd)
 end
 
 -- Last path component; trailing slashes ignored. "/" gives "".

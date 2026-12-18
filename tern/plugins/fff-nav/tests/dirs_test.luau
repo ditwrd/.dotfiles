@@ -20,6 +20,7 @@ end
 local function pane(cwd: string): model.Entry
 	return {
 		kind = "pane",
+		command = "",
 		id = "p:" .. cwd,
 		session_name = "",
 		tab_title = "",
@@ -35,6 +36,7 @@ end
 local function dir(path: string): model.Entry
 	return {
 		kind = "dir",
+		command = "",
 		id = "d:" .. path,
 		session_name = "",
 		tab_title = "",

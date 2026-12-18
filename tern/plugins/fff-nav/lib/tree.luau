@@ -1,6 +1,6 @@
 --!strict
 -- Lays out picker rows as a tree: space header, then tab lines, then pane
--- leaves. Pure: no `tern` global and no model types, so tests drive it with
+-- leaves. Hierarchy is carried by `depth` only; callers indent, no glyphs. Pure: no `tern` global and no model types, so tests drive it with
 -- plain tables.
 
 local M = {}
@@ -12,21 +12,16 @@ export type Item = {
 
 export type Line = {
 	kind: "header" | "tab" | "leaf",
-	prefix: string, -- connector text; "" for headers and flat rows
+	depth: number, -- indent level: header 0, tab and group-level leaf 1, leaf under a tab 2; 0 in flat mode
 	first: number, -- position in `order` of the line's first item
 	count: number, -- items under a header or tab line; 1 for a leaf
 }
 
-M.BRANCH = "├─"
-M.LAST = "└─"
-M.PIPE = "│  "
-M.SPACE = "   "
-
 type Child = { tab: string?, members: { number } }
 type Group = { children: { Child }, by_tab: { [string]: Child }, size: number }
 
-local function line(kind: "header" | "tab" | "leaf", prefix: string, first: number, count: number): Line
-	return { kind = kind, prefix = prefix, first = first, count = count }
+local function line(kind: "header" | "tab" | "leaf", depth: number, first: number, count: number): Line
+	return { kind = kind, depth = depth, first = first, count = count }
 end
 
 -- Returns `order`, a permutation of the input indices, and `lines` in display
@@ -40,7 +35,7 @@ function M.layout(items: { Item }, tree: boolean): ({ number }, { Line })
 	if not tree then
 		for i = 1, #items do
 			order[i] = i
-			table.insert(lines, line("leaf", "", i, 1))
+			table.insert(lines, line("leaf", 0, i, 1))
 		end
 		return order, lines
 	end
@@ -72,22 +67,18 @@ function M.layout(items: { Item }, tree: boolean): ({ number }, { Line })
 	local pos = 0
 	for _, id in group_order do
 		local g = groups[id]
-		table.insert(lines, line("header", "", pos + 1, g.size))
-		for c, child in g.children do
-			local last_child = c == #g.children
-			local branch = if last_child then M.LAST else M.BRANCH
+		table.insert(lines, line("header", 0, pos + 1, g.size))
+		for _, child in g.children do
 			if child.tab == nil then
 				pos += 1
 				order[pos] = child.members[1]
-				table.insert(lines, line("leaf", branch, pos, 1))
+				table.insert(lines, line("leaf", 1, pos, 1))
 			else
-				table.insert(lines, line("tab", branch, pos + 1, #child.members))
-				local guide = if last_child then M.SPACE else M.PIPE
-				for m, idx in child.members do
+				table.insert(lines, line("tab", 1, pos + 1, #child.members))
+				for _, idx in child.members do
 					pos += 1
 					order[pos] = idx
-					local leaf_branch = if m == #child.members then M.LAST else M.BRANCH
-					table.insert(lines, line("leaf", guide .. leaf_branch, pos, 1))
+					table.insert(lines, line("leaf", 2, pos, 1))
 				end
 			end
 		end

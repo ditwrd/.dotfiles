@@ -54,6 +54,8 @@
     wcd = "warp-cli disconnect";
     wcs = "warp-cli status";
 
+    wts = "wt switch";
+
     dcc = "export HTTPS_PROXY=http://localhost:1080";
     dcd = "unset HTTPS_PROXY";
 

@@ -9,11 +9,11 @@ local function eq(got: any, want: any, what: string)
 	end
 end
 
--- One line per entry: kind, prefix, first, count.
+-- One line per entry: kind, depth, first, count.
 local function summary(lines: { tree.Line }): { string }
 	local out: { string } = {}
 	for _, l in lines do
-		table.insert(out, string.format("%s|%s|%d|%d", l.kind, l.prefix, l.first, l.count))
+		table.insert(out, string.format("%s|%d|%d|%d", l.kind, l.depth, l.first, l.count))
 	end
 	return out
 end
@@ -37,13 +37,13 @@ do
 	local order, lines = tree.layout({ { group = "Work", tab = "1" } }, true)
 	eq_order(order, { 1 }, "single pane order")
 	eq_lines(lines, {
-		"header||1|1",
-		"tab|└─|1|1",
-		"leaf|   └─|1|1",
+		"header|0|1|1",
+		"tab|1|1|1",
+		"leaf|2|1|1",
 	}, "single-pane tab stays a tab line")
 end
 
--- Last tab takes "└─"; earlier tabs take "├─" and their leaves carry "│  ".
+-- Tabs sit at depth 1 and their leaves at depth 2.
 do
 	local items: { tree.Item } = {
 		{ group = "Work", tab = "1" },
@@ -55,15 +55,15 @@ do
 	local order, lines = tree.layout(items, true)
 	eq_order(order, { 1, 2, 3, 4, 5 }, "tabs already contiguous keep order")
 	eq_lines(lines, {
-		"header||1|5",
-		"tab|├─|1|2",
-		"leaf|│  ├─|1|1",
-		"leaf|│  └─|2|1",
-		"tab|├─|3|1",
-		"leaf|│  └─|3|1",
-		"tab|└─|4|2",
-		"leaf|   ├─|4|1",
-		"leaf|   └─|5|1",
+		"header|0|1|5",
+		"tab|1|1|2",
+		"leaf|2|1|1",
+		"leaf|2|2|1",
+		"tab|1|3|1",
+		"leaf|2|3|1",
+		"tab|1|4|2",
+		"leaf|2|4|1",
+		"leaf|2|5|1",
 	}, "last tab uses └─, non-last tabs use │")
 end
 
@@ -77,10 +77,10 @@ do
 	local order, lines = tree.layout(items, true)
 	eq_order(order, { 1, 2, 3 }, "dir order")
 	eq_lines(lines, {
-		"header||1|3",
-		"leaf|├─|1|1",
-		"leaf|├─|2|1",
-		"leaf|└─|3|1",
+		"header|0|1|3",
+		"leaf|1|1|1",
+		"leaf|1|2|1",
+		"leaf|1|3|1",
 	}, "dirs have no tab level")
 end
 
@@ -93,10 +93,10 @@ do
 	}
 	local _, lines = tree.layout(items, true)
 	eq_lines(lines, {
-		"header||1|2",
-		"tab|├─|1|1",
-		"leaf|│  └─|1|1",
-		"leaf|└─|2|1",
+		"header|0|1|2",
+		"tab|1|1|1",
+		"leaf|2|1|1",
+		"leaf|1|2|1",
 	}, "tabless leaf sits at group level")
 end
 
@@ -112,15 +112,15 @@ do
 	local order, lines = tree.layout(items, true)
 	eq_order(order, { 1, 4, 3, 2 }, "groups and tabs by first appearance")
 	eq_lines(lines, {
-		"header||1|3",
-		"tab|├─|1|2",
-		"leaf|│  ├─|1|1",
-		"leaf|│  └─|2|1",
-		"tab|└─|3|1",
-		"leaf|   └─|3|1",
-		"header||4|1",
-		"tab|└─|4|1",
-		"leaf|   └─|4|1",
+		"header|0|1|3",
+		"tab|1|1|2",
+		"leaf|2|1|1",
+		"leaf|2|2|1",
+		"tab|1|3|1",
+		"leaf|2|3|1",
+		"header|0|4|1",
+		"tab|1|4|1",
+		"leaf|2|4|1",
 	}, "headers and tabs appear in first-appearance order")
 end
 
@@ -135,7 +135,7 @@ do
 	eq(lines[2].count, 1, "tab count is its visible panes")
 end
 
--- Flat mode: identity order, leaves only, no prefix.
+-- Flat mode: identity order, leaves only, depth 0.
 do
 	local items: { tree.Item } = {
 		{ group = "Work", tab = "1" },
@@ -145,10 +145,10 @@ do
 	local order, lines = tree.layout(items, false)
 	eq_order(order, { 1, 2, 3 }, "flat keeps order")
 	eq_lines(lines, {
-		"leaf||1|1",
-		"leaf||2|1",
-		"leaf||3|1",
-	}, "flat has no headers, tabs or prefixes")
+		"leaf|0|1|1",
+		"leaf|0|2|1",
+		"leaf|0|3|1",
+	}, "flat has no headers, tabs or indent")
 end
 
 print("ok")

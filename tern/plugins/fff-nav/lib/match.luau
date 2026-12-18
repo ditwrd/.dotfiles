@@ -1,16 +1,22 @@
 --!strict
 -- Query parsing, filtering and ranking for fff-nav.
 --
--- The fuzzy part of a query is split on whitespace. Each token is matched on
--- its own against model.haystack (one helper call per token, or the Luau
--- fallback scorer), and an entry survives only if every token matches.
+-- The fuzzy part of a query is split on whitespace. Every token must match
+-- model.haystack as an ordered subsequence, with no typos, and an entry survives
+-- only if all tokens match. A token may match across fields of the haystack.
+-- The entry score is the mean of its token scores. The matcher's score decides:
+-- no word-start, basename or recency bonuses are added here.
+--
+-- Fuzzy order: pinned, score, recent, index.
+-- Empty query order: previous pane, pinned, recent, session recent, index.
 --
 -- Hit.indices are 0-based char positions into model.haystack, merged across
 -- tokens. The helper reports them that way; the Luau fallback converts its
--- 1-based positions to match. The fallback works on bytes, so it is exact for
--- ASCII only.
+-- 1-based byte positions to match. The fallback works on bytes, so it is exact
+-- for ASCII only.
 local model = require("./model")
 local helper = require("./helper")
+local once = require("./once")
 
 local M = {}
 M.NOT_INSTALLED = "helper not installed"
@@ -19,51 +25,22 @@ export type Parsed = { fuzzy: string, cwd: { string }, session: { string }, prog
 export type Ctx = { previous_pane: number?, focused_key: string?, pins: { [string]: boolean }, recent: { [string]: number }, recent_sessions: { [string]: number } }
 export type Hit = { entry: model.Entry, score: number, indices: { number }, exact: boolean }
 export type Info = { fallback: boolean, reason: string? }
-export type Options = { max_typos: number?, limit: number?, home: string? }
+export type Options = { limit: number?, home: string? }
 
 type ProcessResult = { status: number?, stdout: string?, stderr: string?, timed_out: boolean? }
 type Runner = ({ string }, { stdin: string, timeout_ms: number }, (ProcessResult) -> ()) -> ()
-type Scored = { hit: Hit, previous: boolean, pinned: boolean, focused: boolean, recent: number, session_recent: number, adjusted: number, base_len: number }
--- One token against one entry. The score already includes the token bonuses.
-type TokenHit = { score: number, indices: { number }, exact: boolean, in_base: boolean }
+type Scored = { hit: Hit, previous: boolean, pinned: boolean, recent: number, session_recent: number }
+-- One token against one entry.
+type TokenHit = { score: number, indices: { number }, exact: boolean }
 -- Token results keyed by slot index.
 type TokenMap = { [number]: TokenHit }
--- An entry prepared for matching: its haystack, the codepoints of that text,
--- and the 0-based char range [base_from, base_to) of the cwd basename.
-type Slot = { entry: model.Entry, text: string, cps: { number }, base_from: number?, base_to: number?, base_text: string? }
+-- An entry prepared for matching: its haystack text.
+type Slot = { entry: model.Entry, text: string }
 
 local DEFAULT_LIMIT = 200
 local HELPER_TIMEOUT_MS = 1500
-local BOUNDARY_BONUS = 12
-local BASENAME_BONUS = 20
-
--- Typos tolerated by token length: none up to 3 chars, one up to 6, two beyond.
-local function typos_for(len: number): number
-	if len <= 3 then
-		return 0
-	elseif len <= 6 then
-		return 1
-	end
-	return 2
-end
-
--- Typo budget for one token. opts.max_typos caps it, and a token never
--- tolerates more than len - 2 typos.
-local function budget(len: number, cap: number?): number
-	local b = typos_for(len)
-	if cap ~= nil and cap < b then
-		b = cap
-	end
-	return math.min(b, math.max(len - 2, 0))
-end
 
 local BOUNDARY: { [string]: boolean } = { [" "] = true, ["/"] = true, ["-"] = true, ["_"] = true, ["."] = true }
--- Codepoints that start a word for the token boundary bonus.
-local WORD_START: { [number]: boolean } = {}
-for _, c in { " ", "-", "_", ".", "/", ":", "+" } do
-	WORD_START[string.byte(c)] = true
-end
-local SPACE = 32
 
 type Host = { json: { encode: (any) -> string, decode: (string) -> any }, process: { run: Runner } }
 
@@ -187,95 +164,46 @@ function M.score_fallback(query: string, text: string): (number?, { number })
 	return score, indices
 end
 
--- Recency boosts added to fuzzy scores. Frizbee scores are about 16 per
--- matched char, so a pane boost of 45 is worth about three chars. Each step
--- back in recency multiplies the boost by its decay. The focused pane takes
--- FOCUS_DEMOTE off instead of a boost: it is where the user already is, but it
--- still shows, and an exact match elsewhere beats it.
-local PANE_BONUS = 45
-local PANE_DECAY = 0.85
-local FOCUS_DEMOTE = 30
-
 local function scored(e: model.Entry, ctx: Ctx, hit: Hit, previous: boolean): Scored
 	local key = model.pin_key(e)
 	return {
 		hit = hit,
 		previous = previous,
 		pinned = ctx.pins[key] == true,
-		focused = e.focused,
 		recent = ctx.recent[key] or 0,
 		session_recent = ctx.recent_sessions[e.session_name] or 0,
-		adjusted = hit.score,
-		base_len = #model.basename(e.cwd),
 	}
 end
 
--- Maps each positive counter to its rank: 0 for the largest, then 1, and so on.
-local function rank_map(values: { number }): { [number]: number }
-	table.sort(values, function(a: number, b: number): boolean
-		return a > b
-	end)
-	local ranks: { [number]: number } = {}
-	local next_rank = 0
-	for _, v in values do
-		if v > 0 and ranks[v] == nil then
-			ranks[v] = next_rank
-			next_rank += 1
-		end
-	end
-	return ranks
-end
-
--- Adds the pane boost and the focus demotion to adjusted. Ranks run over every
--- pane in ctx.recent except the focused one, so a pane's boost does not depend
--- on what else matched or on where the focused pane sits in recency.
-local function apply_recency(list: { Scored }, ctx: Ctx)
-	local values: { number } = {}
-	for key, n in ctx.recent do
-		if key ~= ctx.focused_key then
-			table.insert(values, n)
-		end
-	end
-	local ranks = rank_map(values)
-	for _, s in list do
-		if s.focused then
-			s.adjusted -= FOCUS_DEMOTE
-		else
-			local rank = ranks[s.recent]
-			if rank ~= nil then
-				s.adjusted += PANE_BONUS * PANE_DECAY ^ rank
-			end
-		end
-	end
-end
-
--- Fuzzy queries: pinned, adjusted score, recent, index.
--- Empty queries: previous, pinned, recent, session recent, index.
-local function sort_scored(list: { Scored }, by_score: boolean)
+-- Fuzzy queries: pinned, score, recent, index.
+local function sort_by_score(list: { Scored })
 	table.sort(list, function(a: Scored, b: Scored): boolean
-		if by_score then
-			if a.pinned ~= b.pinned then
-				return a.pinned
-			end
-			if a.adjusted ~= b.adjusted then
-				return a.adjusted > b.adjusted
-			end
-			-- Equal scores: the shorter directory name is the tighter match.
-			if a.base_len ~= b.base_len then
-				return a.base_len < b.base_len
-			end
-		else
-			if a.previous ~= b.previous then
-				return a.previous
-			end
-			if a.pinned ~= b.pinned then
-				return a.pinned
-			end
+		if a.pinned ~= b.pinned then
+			return a.pinned
+		end
+		if a.hit.score ~= b.hit.score then
+			return a.hit.score > b.hit.score
 		end
 		if a.recent ~= b.recent then
 			return a.recent > b.recent
 		end
-		if not by_score and a.session_recent ~= b.session_recent then
+		return a.hit.entry.index < b.hit.entry.index
+	end)
+end
+
+-- Empty queries: previous, pinned, recent, session recent, index.
+local function sort_empty(list: { Scored })
+	table.sort(list, function(a: Scored, b: Scored): boolean
+		if a.previous ~= b.previous then
+			return a.previous
+		end
+		if a.pinned ~= b.pinned then
+			return a.pinned
+		end
+		if a.recent ~= b.recent then
+			return a.recent > b.recent
+		end
+		if a.session_recent ~= b.session_recent then
 			return a.session_recent > b.session_recent
 		end
 		return a.hit.entry.index < b.hit.entry.index
@@ -297,7 +225,7 @@ local function empty_query_list(filtered: { model.Entry }, ctx: Ctx): { Scored }
 		local previous = ctx.previous_pane ~= nil and e.pane == ctx.previous_pane
 		table.insert(list, scored(e, ctx, hit, previous))
 	end
-	sort_scored(list, false)
+	sort_empty(list)
 	return list
 end
 
@@ -309,173 +237,38 @@ local function split_tokens(fuzzy: string): { string }
 	return out
 end
 
-local function codepoints(s: string): { number }
-	local out: { number } = {}
-	if utf8.len(s) == nil then
-		for i = 1, #s do
-			out[i] = string.byte(s, i)
-		end
-		return out
-	end
-	for _, c in utf8.codes(s) do
-		table.insert(out, c)
-	end
-	return out
-end
-
--- Char range of the cwd basename inside model.haystack. The haystack ends with
--- `<basename> <tilde-cwd>`, both lowercased. Luau's lower() keeps byte length,
--- so these counts line up with the char positions the helper reports.
-local function basename_range(e: model.Entry, n: number, home: string?): (number?, number?)
-	if e.cwd == "" then
-		return nil, nil
-	end
-	local base = string.lower(model.basename(e.cwd))
-	local tail = string.lower(model.tilde(e.cwd, home))
-	local nbase = utf8.len(base) or #base
-	local ntail = utf8.len(tail) or #tail
-	local from = n - ntail - 1 - nbase
-	if from < 0 then
-		return nil, nil
-	end
-	return from, from + nbase
-end
-
--- Text of the 0-based char range [from, to) of cps.
-local function chars(cps: { number }, from: number, to: number): string
-	local out: { string } = {}
-	for k = from + 1, to do
-		table.insert(out, utf8.char(cps[k]))
-	end
-	return table.concat(out)
-end
-
-local function build_slots(filtered: { model.Entry }, home: string?): { Slot }
-	local slots: { Slot } = {}
-	for i, e in filtered do
-		local text = model.haystack(e, home)
-		local cps = codepoints(text)
-		local from, to = basename_range(e, #cps, home)
-		local base_text: string? = nil
-		if from ~= nil and to ~= nil and to > from and utf8.len(text) ~= nil then
-			base_text = chars(cps, from, to)
-		end
-		slots[i] = { entry = e, text = text, cps = cps, base_from = from, base_to = to, base_text = base_text }
-	end
-	return slots
-end
-
--- Checks one token's match against its slot and scores it. indices are 0-based
--- char positions in ascending order. Returns nil when the match is rejected.
--- The score adds the word-start bonus, and the basename bonus when every
--- matched char lies inside the cwd basename.
-local function token_hit(slot: Slot, len: number, typos: number, raw: number, indices: { number }, exact: boolean): TokenHit?
-	if #indices == 0 or #indices < len - typos then
-		return nil
-	end
-	local cps = slot.cps
-	-- A token matches inside one field. A space between two matched chars means
-	-- the match crossed a field boundary.
-	for i = 2, #indices do
-		for p = indices[i - 1] + 1, indices[i] - 1 do
-			if cps[p + 1] == SPACE then
-				return nil
-			end
-		end
-	end
-	local score = raw
-	local first = indices[1]
-	-- cps is 1-based, so cps[first] is the char just before the first match.
-	if first == 0 or WORD_START[cps[first]] then
-		score += BOUNDARY_BONUS
-	end
-	local in_base = false
-	local bf, bt = slot.base_from, slot.base_to
-	if bf ~= nil and bt ~= nil then
-		in_base = true
-		for _, p in indices do
-			if p < bf or p >= bt then
-				in_base = false
-				break
-			end
-		end
-	end
-	if in_base then
-		score += BASENAME_BONUS
-	end
-	return { score = score, indices = indices, exact = exact, in_base = in_base }
-end
-
--- Keeps the higher-scoring candidate for a slot. On a tie, a basename match wins.
-local function keep_best(map: TokenMap, si: number, th: TokenHit)
-	local cur = map[si]
-	if cur == nil or th.score > cur.score or (th.score == cur.score and th.in_base and not cur.in_base) then
-		map[si] = th
-	end
-end
-
--- One fallback candidate: tok as a subsequence of text. offset shifts the
--- positions into the full haystack.
-local function fallback_candidate(slot: Slot, tok: string, text: string, offset: number): TokenHit?
-	local raw, at = M.score_fallback(tok, text)
-	if raw == nil then
-		return nil
-	end
-	local indices: { number } = {}
-	for j, pos in at do
-		indices[j] = pos - 1 + offset
-	end
-	return token_hit(slot, #tok, 0, raw, indices, contains(text, tok))
-end
-
--- Fallback token results: exact subsequence, so no typos.
+-- Fallback token results: the scorer's subsequence match on each entry's text.
 local function fallback_map(slots: { Slot }, tok: string): TokenMap
 	local map: TokenMap = {}
 	for i, slot in slots do
-		local th = fallback_candidate(slot, tok, slot.text, 0)
-		if th ~= nil then
-			map[i] = th
-		end
-		if slot.base_text ~= nil and slot.base_from ~= nil then
-			local bh = fallback_candidate(slot, tok, slot.base_text, slot.base_from)
-			if bh ~= nil then
-				keep_best(map, i, bh)
+		local raw, at = M.score_fallback(tok, slot.text)
+		if raw ~= nil then
+			local indices: { number } = {}
+			for j, pos in at do
+				indices[j] = pos - 1
 			end
+			map[i] = { score = raw, indices = indices, exact = contains(slot.text, tok) }
 		end
 	end
 	return map
 end
 
--- Helper token results: best occurrence, basename or full haystack.
--- Throws on malformed output or an unknown id; the caller falls back.
-local function helper_map(stdout: string, slot_of: { [string]: number }, slots: { Slot }, tok: string, cap: number?): TokenMap
+-- Helper token results. Throws on malformed output or an unknown id; the
+-- caller falls back. A token may not tolerate typos, so a hit must carry one
+-- index per char of the token. Anything else is dropped.
+local function helper_map(stdout: string, slot_of: { [string]: number }, tok: string): TokenMap
 	local data: any = host().json.decode(stdout)
-	local typos = budget(#tok, cap)
+	local chars = utf8.len(tok) or #tok
 	local map: TokenMap = {}
 	for _, h in data.hits do
 		local id: string = h.id
-		local on_base = string.sub(id, 1, 2) == "b:"
-		local key = if on_base then string.sub(id, 3) else id
-		local si = slot_of[key]
+		local si = slot_of[id]
 		if si == nil then
 			error("unknown id " .. id)
 		end
-		local slot = slots[si]
 		local indices: { number } = h.indices
-		if on_base then
-			local from = slot.base_from
-			if from == nil then
-				error("basename hit without basename " .. id)
-			end
-			local shifted: { number } = {}
-			for j, p in indices do
-				shifted[j] = p + from
-			end
-			indices = shifted
-		end
-		local th = token_hit(slot, #tok, typos, h.score, indices, h.exact == true)
-		if th ~= nil then
-			keep_best(map, si, th)
+		if #indices == chars then
+			map[si] = { score = h.score, indices = indices, exact = h.exact == true }
 		end
 	end
 	return map
@@ -512,6 +305,7 @@ local function combine(slots: { Slot }, maps: { TokenMap }, ctx: Ctx): { Scored 
 			table.insert(list, scored(slot.entry, ctx, hit, false))
 		end
 	end
+	sort_by_score(list)
 	return list
 end
 
@@ -536,11 +330,14 @@ function M.rank(
 	end
 
 	local tokens = split_tokens(parsed.fuzzy)
-	local slots = build_slots(filtered, opts.home)
+	local slots: { Slot } = {}
+	for i, e in filtered do
+		slots[i] = { entry = e, text = model.haystack(e, opts.home) }
+	end
 
-	local done = false
+	local job = once.new()
 	local function deliver(list: { Scored }, info: Info)
-		done = true
+		once.settle(job)
 		cb(to_hits(list, limit), info)
 	end
 	local function fall_back(reason: string)
@@ -548,10 +345,7 @@ function M.rank(
 		for ti, tok in tokens do
 			maps[ti] = fallback_map(slots, tok)
 		end
-		local list = combine(slots, maps, ctx)
-		apply_recency(list, ctx)
-		sort_scored(list, true)
-		deliver(list, { fallback = true, reason = reason })
+		deliver(combine(slots, maps, ctx), { fallback = true, reason = reason })
 	end
 
 	local bin = helper.path()
@@ -565,16 +359,13 @@ function M.rank(
 	for i, slot in slots do
 		slot_of[slot.entry.id] = i
 		table.insert(items, { id = slot.entry.id, text = slot.text })
-		if slot.base_text ~= nil then
-			table.insert(items, { id = "b:" .. slot.entry.id, text = slot.base_text })
-		end
 	end
 
 	-- One helper call per token, all issued up front. The last reply combines.
 	local maps: { TokenMap } = {}
 	local pending = #tokens
 	local function on_result(ti: number, tok: string, result: ProcessResult)
-		if done then
+		if once.is_settled(job) then
 			return
 		end
 		if result.timed_out then
@@ -585,7 +376,7 @@ function M.rank(
 			fall_back("helper exited with status " .. tostring(result.status))
 			return
 		end
-		local ok, map = pcall(helper_map, result.stdout or "", slot_of, slots, tok, opts.max_typos)
+		local ok, map = pcall(helper_map, result.stdout or "", slot_of, tok)
 		if not ok then
 			fall_back("bad helper output: " .. tostring(map))
 			return
@@ -593,10 +384,7 @@ function M.rank(
 		maps[ti] = map
 		pending -= 1
 		if pending == 0 then
-			local list = combine(slots, maps, ctx)
-			apply_recency(list, ctx)
-			sort_scored(list, true)
-			deliver(list, { fallback = false })
+			deliver(combine(slots, maps, ctx), { fallback = false })
 		end
 	end
 
@@ -604,12 +392,12 @@ function M.rank(
 	-- Once cb has run, a failure must surface, not trigger a second cb.
 	local ok, err = pcall(function()
 		for ti, tok in tokens do
-			if done then
+			if once.is_settled(job) then
 				return
 			end
 			local body = host().json.encode({
 				query = tok,
-				max_typos = budget(#tok, opts.max_typos),
+				max_typos = 0,
 				limit = #items,
 				items = items,
 			})
@@ -619,7 +407,7 @@ function M.rank(
 		end
 	end)
 	if not ok then
-		if done then
+		if once.is_settled(job) then
 			error(err, 0)
 		end
 		fall_back("helper unavailable: " .. tostring(err))

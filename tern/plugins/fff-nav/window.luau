@@ -14,6 +14,7 @@ local match = require("./lib/match")
 local model = require("./lib/model")
 local tree = require("./lib/tree")
 local state = require("./lib/state")
+local once = require("./lib/once")
 
 local MOUNT = "fff-nav"
 local MAX_SHOWN = 200
@@ -31,10 +32,10 @@ export type Seg = { text: string, hit: boolean }
 
 -- One picker row as ui.luau renders it. Header rows name a space group and tab
 -- rows name a tab; both are not selectable. Selectable rows use their visible
--- index as `key`. `prefix` is the tree connector, drawn apart from the label.
+-- index as `key`. `depth` is the indent level; hierarchy is shown by indent alone.
 export type Row = {
 	key: string,
-	prefix: string, -- tree connector, "" in flat mode
+	depth: number, -- indent level, 0 in flat mode
 	chip: string, -- program name, "dir" for directories, "" when none
 	kind: string, -- kinds.classify tone, "" for group and tab rows
 	segs: { Seg }, -- basename (group or tab title for headers), match-highlighted
@@ -43,6 +44,7 @@ export type Row = {
 	detail: string, -- group pane count or tab pane count
 	status: string, -- "exit N" or "exited N", "" when none
 	busy: boolean,
+	offline: boolean, -- remote host not connected: row is dimmed
 	pinned: boolean,
 	more: boolean,
 	header: boolean,
@@ -53,6 +55,16 @@ export type Row = {
 
 type Model = { query: string, rows: { Row }, selected: number, shown: number, total: number }
 type Toast = { level: string, text: string, sub: string? }
+
+-- Picker lifecycle. `active` points at the one picker that is not closed.
+--
+--   opening --tern.ui.mount returns--------> open     (first push happens here)
+--   opening --rank/dir callbacks-----------> opening  (push is a no-op: nothing mounted)
+--   open    --Enter or click on a row------> closed   (activate unmounts first)
+--   open    --Esc or outside click---------> closed   (Tern calls `closed`)
+--   open    --another picker is opened-----> closed   (superseded, never unmounted)
+-- Late callbacks from a closed picker see `phase ~= "open"` and do nothing.
+type Phase = "opening" | "open" | "closed"
 
 type Picker = {
 	entries: { model.Entry },
@@ -67,14 +79,16 @@ type Picker = {
 	flat: { model.Entry },
 	visible: { model.Entry },
 	lines: { tree.Line },
-	mounted: boolean,
-	dir_error_shown: boolean,
+	phase: Phase,
+	dir_error: once.Latch, -- settles on the first directory-search error toast
+	ui_font: number, -- Tern UI font size in px; 13 is the design size
 }
 
 -- Toasts raised from callbacks that carry no cx. The next event handler
 -- that does have a cx flushes them.
 local pending: { Toast } = {}
-local fallback_shown = false
+-- One-time notices, each a pending -> settled latch per plugin load.
+local fallback_notice = once.new()
 local active: Picker? = nil
 -- Pane focused last. A native focus change sets it as the jump-back target.
 local last_focused: { pane: number, key: string }? = nil
@@ -215,6 +229,9 @@ end
 -- Status chip text for a leaf: a launched program that ended, else the exit
 -- status of the last command when the pane is idle at a prompt.
 local function status_text(e: model.Entry): string
+	if e.host_down ~= nil then
+		return "host " .. e.host_down
+	end
 	if e.exited ~= nil then
 		return "exited " .. tostring(e.exited)
 	end
@@ -257,7 +274,7 @@ local function build_model(p: Picker): Model
 		if line.kind == "header" then
 			table.insert(rows, {
 				key = "h" .. tostring(#rows + 1),
-				prefix = "",
+				depth = 0,
 				chip = "",
 				kind = "",
 				segs = tern.json.array({ { text = group_label(e), hit = false } }),
@@ -266,6 +283,7 @@ local function build_model(p: Picker): Model
 				detail = tostring(line.count),
 				status = "",
 				busy = false,
+				offline = false,
 				pinned = false,
 				more = false,
 				header = true,
@@ -286,7 +304,7 @@ local function build_model(p: Picker): Model
 			end
 			table.insert(rows, {
 				key = "t" .. tostring(#rows + 1),
-				prefix = line.prefix,
+				depth = line.depth,
 				chip = "",
 				kind = "",
 				segs = tern.json.array({ { text = e.tab_title, hit = false } }),
@@ -295,6 +313,7 @@ local function build_model(p: Picker): Model
 				detail = detail,
 				status = "",
 				busy = false,
+				offline = false,
 				pinned = false,
 				more = false,
 				header = false,
@@ -312,7 +331,7 @@ local function build_model(p: Picker): Model
 			local dir = e.kind == "dir"
 			table.insert(rows, {
 				key = tostring(line.first),
-				prefix = line.prefix,
+				depth = line.depth,
 				chip = if dir then "dir" else e.program,
 				kind = if dir then "dir" else kinds.classify(e.program, e.busy, e.at_prompt),
 				segs = tern.json.array(tail),
@@ -321,6 +340,7 @@ local function build_model(p: Picker): Model
 				detail = "",
 				status = status_text(e),
 				busy = e.busy,
+				offline = e.host_down ~= nil,
 				pinned = pins[model.pin_key(e)] == true,
 				more = false,
 				header = false,
@@ -334,7 +354,7 @@ local function build_model(p: Picker): Model
 	if total > #p.visible then
 		table.insert(rows, {
 			key = "more",
-			prefix = "",
+			depth = 0,
 			chip = "",
 			kind = "",
 			segs = tern.json.array({ { text = string.format("%d more...", total - #p.visible), hit = false } }),
@@ -343,6 +363,7 @@ local function build_model(p: Picker): Model
 			detail = "",
 			status = "",
 			busy = false,
+			offline = false,
 			pinned = false,
 			more = true,
 			header = false,
@@ -351,11 +372,11 @@ local function build_model(p: Picker): Model
 			crumb = "",
 		})
 	end
-	return { query = p.query, rows = tern.json.array(rows), selected = selected_row, shown = #p.visible, total = total }
+	return { ui_font = p.ui_font, query = p.query, rows = tern.json.array(rows), selected = selected_row, shown = #p.visible, total = total }
 end
 
 local function push(p: Picker)
-	if p.mounted then
+	if p.phase == "open" then
 		tern.ui.update(MOUNT, build_model(p))
 	end
 end
@@ -429,8 +450,7 @@ local function schedule_dirs(p: Picker, my: number)
 		if p.seq ~= my then
 			return
 		end
-		if err ~= nil and helper.path() ~= nil and not p.dir_error_shown then
-			p.dir_error_shown = true
+		if err ~= nil and helper.path() ~= nil and once.settle(p.dir_error) then
 			table.insert(pending, { level = "warning", text = DIR_ERROR_TEXT, sub = err })
 		end
 		p.dir_rows = match.filter(dirs.merge(p.entries, found), parsed, p.home)
@@ -452,8 +472,7 @@ local function refresh(p: Picker, value: string)
 		ctx_for_rank(p.entries),
 		{ limit = math.max(#p.entries, 1), home = p.home },
 		function(hits: { match.Hit }, info: match.Info)
-			if info.fallback and info.reason ~= match.NOT_INSTALLED and not fallback_shown then
-				fallback_shown = true
+			if info.fallback and info.reason ~= match.NOT_INSTALLED and once.settle(fallback_notice) then
 				table.insert(pending, { level = "info", text = FALLBACK_TEXT, sub = info.reason })
 			end
 			if p.seq ~= my then
@@ -494,7 +513,7 @@ local function activate(p: Picker, cx: any, index: number)
 	if e == nil then
 		return
 	end
-	p.mounted = false
+	p.phase = "closed"
 	tern.ui.unmount(MOUNT)
 	if active == p then
 		active = nil
@@ -528,7 +547,7 @@ local function on_event(p: Picker, ev: any, cx: any)
 	flush(cx)
 end
 
-local helper_notified = false
+local helper_notice = once.new()
 
 local function helper_failed_text(reason: string): string
 	return "fff-nav: helper download failed (" .. string.sub(reason, 1, 120) .. "); using built-in matcher"
@@ -537,13 +556,12 @@ end
 -- Runs when a helper download settles. Success re-ranks an open picker onto the
 -- helper. Failure toasts once per plugin load.
 local function on_helper(path: string?, err: string?, cx: any?)
-	if helper_notified then
+	if not once.settle(helper_notice) then
 		return
 	end
-	helper_notified = true
 	if path ~= nil then
 		table.insert(pending, { level = "info", text = HELPER_READY_TEXT })
-		if active ~= nil and active.mounted then
+		if active ~= nil and active.phase == "open" then
 			refresh(active, active.query)
 		end
 	else
@@ -554,10 +572,27 @@ local function on_helper(path: string?, err: string?, cx: any?)
 	end
 end
 
+-- Window mounts sit outside Tern's zoomed regions, so the picker scales itself.
+-- The UI font size follows the terminal font size until `ui_font_size` is set.
+local function setting_size(cx: any, key: string): number?
+	local ok, size = pcall(function()
+		return cx.settings:get(key)
+	end)
+	if ok and type(size) == "number" and size > 0 then
+		return size
+	end
+	return nil
+end
+
+local function ui_font_size(cx: any): number
+	local size = setting_size(cx, "ui_font_size") or setting_size(cx, "terminal.font_size") or 13
+	return math.clamp(math.floor(size + 0.5), 8, 40)
+end
+
 local function open(cx: any)
 	local previous = active
 	if previous ~= nil then
-		previous.mounted = false
+		previous.phase = "closed"
 	end
 	local entries = collect.collect(cx)
 	local p: Picker = {
@@ -573,8 +608,9 @@ local function open(cx: any)
 		flat = {},
 		visible = {},
 		lines = {},
-		mounted = false,
-		dir_error_shown = false,
+		phase = "opening",
+		dir_error = once.new(),
+		ui_font = ui_font_size(cx),
 	}
 	active = p
 	refresh(p, "")
@@ -586,13 +622,13 @@ local function open(cx: any)
 			on_event(p, ev, ecx)
 		end,
 		closed = function(_reason: any)
-			p.mounted = false
+			p.phase = "closed"
 			if active == p then
 				active = nil
 			end
 		end,
 	})
-	p.mounted = true
+	p.phase = "open"
 	if helper.path() == nil then
 		helper.ensure(on_helper)
 	end
@@ -603,22 +639,17 @@ end
 -- recency and makes the pane focused before it the jump-back target. Panes that
 -- are not listed (parked, floating) are skipped.
 local function on_focus(ev: any, cx: any)
-	local entry: model.Entry? = nil
-	for _, e in collect.collect(cx) do
-		if e.pane == ev.pane then
-			entry = e
-		end
-	end
-	if entry == nil then
+	local found = collect.locate(cx, ev.pane)
+	if found == nil then
 		return
 	end
-	local key = model.pin_key(entry)
+	local key = found.key
 	local last = last_focused
 	if last ~= nil and last.pane ~= ev.pane then
 		state.set_previous(last.pane, last.key)
 	end
 	last_focused = { pane = ev.pane, key = key }
-	state.note_focus(key, entry.session_name)
+	state.note_focus(key, found.session_name)
 end
 
 tern.on("focus", function(ev: any, cx: any)
@@ -628,12 +659,35 @@ tern.on("focus", function(ev: any, cx: any)
 	end
 end)
 
+-- A closed pane cannot be a jump-back target: forget it right away instead
+-- of waiting for the next jump to find it gone.
+tern.on("pane_closed", function(ev: any, _cx: any)
+	local previous = state.get_previous()
+	if previous ~= nil and previous.pane == ev.pane then
+		state.clear_previous()
+	end
+	if last_focused ~= nil and last_focused.pane == ev.pane then
+		last_focused = nil
+	end
+end)
+
+-- A hook that runs over its budget is paused by Tern and goes quiet. Say so,
+-- so a dead-looking picker is not a mystery.
+tern.on("budget", function(ev: any, cx: any)
+	if ev.state ~= "paused" then
+		return
+	end
+	local secs = math.max(1, math.floor((ev.paused_ms or 0) / 1000 + 0.5))
+	cx:toast("warning", "fff-nav: " .. tostring(ev.hook) .. " ran over budget, paused for " .. tostring(secs) .. " s")
+end)
+
 tern.command({
 	id = "open",
 	title = "Go to terminal (by cwd)...",
 	available = function(_cx: any): boolean
 		return true
 	end,
+	keys = { "ctrl+alt+shift+m" },
 	run = function(cx: any)
 		open(cx)
 	end,
@@ -645,6 +699,7 @@ tern.command({
 	available = function(_cx: any): boolean
 		return true
 	end,
+	keys = { "ctrl+alt+shift+i" },
 	run = function(cx: any)
 		focus.jump_back(cx)
 	end,

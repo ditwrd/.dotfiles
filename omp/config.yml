@@ -5,7 +5,7 @@ setupVersion: 3
 modelRoles:
   advisor: anthropic/claude-opus-5-5:auto
   smol: anthropic/claude-haiku-5-5:auto
-  designer: anthropic/claude-opus-5:auto
+  designer: anthropic/claude-opus-5-5:auto
   slow: anthropic/claude-opus-5-5:auto
   tiny: anthropic/claude-haiku-5-5:auto
   plan: opencode-go/deepseek-v4.1-flash:auto
@@ -18,8 +18,18 @@ tui:
   textSizing: true
   titleSpinner: pulse
 display:
-  showTokenUsage: true
   cacheMissMarker: true
+  usage:
+    items:
+      - turn.time
+      - turn.tokens
+      - turn.cost
+      - request.stamp
+      - request.input
+      - request.output
+      - request.cache
+      - request.ttft
+      - request.rate
 advisor:
   enabled: true
   syncBacklog: "off"

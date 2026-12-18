@@ -2,6 +2,7 @@
 -- Run from the repo root: mise exec -- luau tests/model_test.luau
 
 local model = require("../lib/model")
+local collect = require("../lib/collect")
 
 local function check(cond: boolean, what: string)
 	if not cond then
@@ -32,6 +33,7 @@ local function pane(overrides: { [string]: any }): model.Entry
 		title = "tern-fff",
 		focused = false,
 		busy = false,
+		command = "",
 		index = 1,
 	}
 	for k, v in pairs(overrides) do
@@ -109,6 +111,60 @@ do
 	)
 end
 
+-- crumb: flat-list context, empty parts dropped
+do
+	eq(model.crumb(pane({})), "Work · Shell", "crumb local")
+	eq(model.crumb(pane({ session_name = "devbox · Work" })), "devbox · Work · Shell", "crumb remote keeps host in session name")
+	eq(model.crumb(pane({ tab_title = "" })), "Work", "crumb missing tab")
+	eq(model.crumb(pane({ session_name = "" })), "Shell", "crumb missing session")
+	eq(model.crumb(pane({ session_name = "", tab_title = "" })), "", "crumb no session and tab")
+	eq(
+		model.crumb(pane({ kind = "dir", id = "d:/Users/me/projects", cwd = "/Users/me/projects" })),
+		"",
+		"crumb dir entry is empty"
+	)
+end
+
+-- crumb: tab part dropped when it repeats the pane, cwd, basename or program, or is too long
+do
+	eq(model.crumb(pane({ title = "main.go", tab_title = "main.go" })), "Work", "crumb tab equal to pane title drops")
+	eq(model.crumb(pane({ title = "main.go", tab_title = "MAIN.GO" })), "Work", "crumb tab title match ignores case")
+	eq(model.crumb(pane({ title = "main", tab_title = "work · main.go" })), "Work", "crumb tab containing pane title drops")
+	eq(
+		model.crumb(pane({ title = "other", tab_title = "/Users/me/projects/personal/tern-fff" })),
+		"Work",
+		"crumb tab equal to cwd drops"
+	)
+	eq(model.crumb(pane({ title = "other", tab_title = "tern-fff" })), "Work", "crumb tab equal to cwd basename drops")
+	eq(model.crumb(pane({ title = "x", tab_title = "zsh" })), "Work", "crumb tab equal to program drops")
+	eq(
+		model.crumb(pane({ title = "x", tab_title = string.rep("w", 33) })),
+		"Work",
+		"crumb tab over 32 characters drops"
+	)
+	eq(
+		model.crumb(pane({ title = "x", tab_title = string.rep("w", 32) })),
+		"Work · " .. string.rep("w", 32),
+		"crumb tab of 32 characters is kept"
+	)
+	eq(
+		model.crumb(pane({ title = "other", tab_title = "main.go (/private/tmp/x/main.go)" })),
+		"Work · main.go",
+		"crumb tab strips trailing path suffix"
+	)
+	eq(model.crumb(pane({ title = "other", tab_title = "notes - Nvim" })), "Work · notes", "crumb tab strips trailing - Nvim")
+	eq(
+		model.crumb(pane({ title = "main.go", tab_title = "main.go (/private/tmp/x) - Nvim" })),
+		"Work",
+		"crumb stripped tab equal to pane title drops"
+	)
+	eq(
+		model.crumb(pane({ title = "x", tab_title = "main.go (/private/tmp/x) - Nvim" })),
+		"Work · main.go",
+		"crumb strips both suffixes"
+	)
+end
+
 -- pin_key
 do
 	eq(model.pin_key(pane({})), "Work\t/Users/me/projects/personal/tern-fff", "pin_key session and cwd")
@@ -126,6 +182,88 @@ do
 	eq(model.basename("/"), "", "basename root")
 	eq(model.detail(pane({ busy = true })), "zsh (busy)", "detail busy marker")
 	eq(model.detail(pane({})), "zsh", "detail idle")
+end
+
+-- collect: command, last status and exit come from pane fields and cx.agents:list()
+do
+	local NULL: any = {} -- stands for tern.json.null: a table, never a string or number
+	local cx: any = {
+		session = {
+			panes = function(_self: any): { any }
+				return {
+					{ pane = 1, tab = 10, cwd = "/Users/me/proj", program = "nvim", title = "a.txt (/Users/me/proj) - Nvim", focused = true, busy = true, at_prompt = false, running = { line = "nvim a.txt", ms = 5 }, parked = false, floating = false },
+					{ pane = 2, tab = 10, cwd = "/Users/me/proj", program = "zsh", title = "/Users/me/proj", focused = false, busy = false, at_prompt = true, last = { line = "ssh x", status = 255, took_ms = 119 }, parked = false, floating = false },
+					{ pane = 3, tab = 11, cwd = "/tmp", program = "sh", title = "sh", focused = false, busy = false, at_prompt = false, parked = false, floating = false },
+					{ pane = 4, tab = 11, cwd = NULL, program = NULL, title = NULL, focused = false, busy = NULL, at_prompt = NULL, parked = false, floating = false },
+				}
+			end,
+			tabs = function(_self: any): { any }
+				return {
+					{ id = 10, session = 1, title = "Shell", position = 1 },
+					{ id = 11, session = 1, title = "Build", position = 2 },
+				}
+			end,
+			sessions = function(_self: any): { any }
+				return { { id = 1, name = "Work" } }
+			end,
+		},
+		agents = {
+			list = function(_self: any): { any }
+				return {
+					{ pane = 2, command = NULL, state = "idle" },
+					{ pane = 3, command = "sh -c 'sleep 200'", state = "exited", exited = 255 },
+				}
+			end,
+		},
+	}
+	local entries = collect.collect(cx)
+	check(#entries == 4, "collect keeps every pane in order")
+
+	-- locate() is the cheap path of the focus hook: same pin key and space name as collect()
+	for _, e in entries do
+		local found = collect.locate(cx, e.pane :: number)
+		check(found ~= nil, "locate finds pane " .. tostring(e.pane))
+		if found ~= nil then
+			eq(found.key, model.pin_key(e), "locate key matches collect for pane " .. tostring(e.pane))
+			eq(found.session_name, e.session_name, "locate space matches collect for pane " .. tostring(e.pane))
+		end
+	end
+	check(collect.locate(cx, 99) == nil, "locate: unknown pane is nil")
+	cx.hosts = {
+		list = function(_self: any): { any }
+			return { { kind = "ssh", name = "box", state = "connected", panes = { 3 } } }
+		end,
+	}
+	local remote = collect.locate(cx, 3)
+	check(remote ~= nil and remote.session_name == "box · Work", "locate prefixes a remote host's space")
+	local remote_entries = collect.collect(cx)
+	check(remote ~= nil and remote.key == model.pin_key(remote_entries[3]), "locate key matches collect for a remote pane")
+	cx.hosts = nil
+
+	local running = entries[1]
+	eq(running.command, "nvim a.txt", "running line is the command")
+	check(running.busy and running.at_prompt == false, "running pane is busy, not at prompt")
+	check(running.last_status == nil and running.exited == nil, "running pane has no status")
+
+	local failed = entries[2]
+	eq(failed.command, "", "typed shell has no command")
+	eq(failed.session_name, "Work", "collect joins session name")
+	eq(failed.tab_title, "Shell", "collect joins tab title")
+	check(failed.last_status == 255, "idle pane shows failed last status")
+	check(failed.at_prompt == true, "idle pane is at prompt")
+
+	local launched = entries[3]
+	eq(launched.command, "sh -c 'sleep 200'", "launch command from agents list")
+	check(launched.exited == 255, "launched pane shows exit status")
+	check(launched.last_status == nil, "launched pane not at prompt has no last status")
+
+	local nulls = entries[4]
+	eq(nulls.program, "", "null program reads as empty")
+	eq(nulls.cwd, "", "null cwd reads as empty")
+	eq(nulls.title, "", "null title reads as empty")
+	check(nulls.at_prompt == nil, "null at_prompt reads as unknown")
+	check(nulls.busy == false, "null busy reads as not busy")
+	eq(nulls.command, "", "pane missing from agents list has no command")
 end
 
 print("ok")

@@ -6,7 +6,7 @@
 type Seg = { text: string, hit: boolean }
 type Row = {
 	key: string,
-	prefix: string,
+	depth: number,
 	chip: string,
 	kind: string,
 	segs: { Seg },
@@ -15,6 +15,7 @@ type Row = {
 	detail: string,
 	status: string,
 	busy: boolean,
+	offline: boolean,
 	pinned: boolean,
 	more: boolean,
 	header: boolean,
@@ -43,6 +44,31 @@ local TIPS = {
 local payloads: { [string]: string } = {}
 local row_keys: { string } = {}
 
+-- What the last sync drew. Moving the selection leaves every row's content
+-- alone, so that case only restyles the two rows that changed.
+local last_rows: { Row } = {}
+local last_sigs: { string } = {}
+local last_sel = 0
+local last_query: string? = nil
+local last_count: string? = nil
+
+local function segs_sig(segs: { Seg }): string
+	local out: { string } = {}
+	for _, seg in ipairs(segs) do
+		table.insert(out, (if seg.hit then "1" else "0") .. seg.text)
+	end
+	return table.concat(out, "\1")
+end
+
+local function row_sig(row: Row): string
+	return table.concat({
+		row.key, tostring(row.depth), row.chip, row.kind, segs_sig(row.segs), segs_sig(row.parent),
+		row.secondary, row.detail, row.status, tostring(row.busy), tostring(row.offline),
+		tostring(row.pinned), tostring(row.more), tostring(row.header), tostring(row.tab),
+		tostring(row.current), row.crumb,
+	}, "\2")
+end
+
 local function add_key(k: string)
 	table.insert(row_keys, k)
 end
@@ -61,14 +87,10 @@ end
 -- Group and tab header rows. Headers are not bound, so clicks do nothing.
 local function render_header(ui: any, rk: string, row: Row)
 	ui.el(rk, "list", "li")
-	ui.classes(rk, if row.tab then "fff-tab" else "fff-group")
+	ui.attr(rk, "role", "presentation")
+	ui.classes(rk, (if row.tab then "fff-tab" else "fff-group") .. " fff-d" .. tostring(row.depth))
 	ui.el(rk .. "g", rk, "span")
 	ui.classes(rk .. "g", "fff-gut")
-	if row.prefix ~= "" then
-		ui.el(rk .. "p", rk, "span")
-		ui.classes(rk .. "p", "fff-tree")
-		ui.text(rk .. "p", row.prefix)
-	end
 	ui.el(rk .. "n", rk, "span")
 	ui.classes(rk .. "n", if row.tab and row.current then "fff-name fff-name-cur" else "fff-name")
 	ui.text(rk .. "n", row.segs[1].text)
@@ -79,27 +101,32 @@ local function render_header(ui: any, rk: string, row: Row)
 	end
 end
 
+local function row_class(row: Row, selected: boolean): string
+	return (if selected then "fff-row fff-sel" else "fff-row") .. (if row.offline then " fff-off" else "") .. " fff-d" .. tostring(row.depth)
+end
+
 local function render_row(ui: any, rk: string, row: Row, selected: boolean)
 	ui.el(rk, "list", "li")
 	if row.more then
+		ui.attr(rk, "role", "presentation")
 		ui.classes(rk, "fff-more")
 		ui.el(rk .. "t", rk, "span")
 		ui.text(rk .. "t", row.segs[1].text)
 		return
 	end
 	payloads[rk] = row.key
-	ui.classes(rk, if selected then "fff-row fff-sel" else "fff-row")
+	ui.classes(rk, row_class(row, selected))
+	ui.attr(rk, "role", "option")
+	ui.attr(rk, "aria-selected", if selected then "true" else "false")
+	if row.offline then
+		ui.attr(rk, "aria-disabled", "true")
+	end
 	ui.bind(rk, "click")
 	ui.el(rk .. "g", rk, "span")
 	ui.classes(rk .. "g", "fff-gut")
 	if row.busy then
 		ui.el(rk .. "b", rk .. "g", "span")
 		ui.classes(rk .. "b", "fff-busy")
-	end
-	if row.prefix ~= "" then
-		ui.el(rk .. "p", rk, "span")
-		ui.classes(rk .. "p", "fff-tree")
-		ui.text(rk .. "p", row.prefix)
 	end
 	if row.chip ~= "" then
 		ui.el(rk .. "c", rk, "span")
@@ -147,6 +174,7 @@ end
 -- query is empty and there are no panes at all.
 local function render_empty(ui: any, query: string)
 	ui.el("empty", "list", "li")
+	ui.attr("empty", "role", "presentation")
 	ui.classes("empty", "fff-empty")
 	add_key("empty")
 	if query == "" then
@@ -155,12 +183,14 @@ local function render_empty(ui: any, query: string)
 	end
 	ui.text("empty", "No matches")
 	ui.el("tiphead", "list", "li")
+	ui.attr("tiphead", "role", "presentation")
 	ui.classes("tiphead", "fff-tiphead")
 	ui.text("tiphead", "Try")
 	add_key("tiphead")
 	for i, tip in ipairs(TIPS) do
 		local tk = "tip" .. tostring(i)
 		ui.el(tk, "list", "li")
+		ui.attr(tk, "role", "presentation")
 		ui.classes(tk, "fff-tip")
 		ui.el(tk .. "k", tk, "span")
 		ui.classes(tk .. "k", "fff-kbd")
@@ -172,19 +202,67 @@ local function render_empty(ui: any, query: string)
 	end
 end
 
+local function scroll_to(ui: any, target: string)
+	-- After the rebuild, so layout has settled.
+	ui.after(0, function(u: any)
+		u.scroll_into_view(target, "nearest")
+	end, "scroll")
+end
+
 local function sync(ui: any, model: any)
-	ui.field("q", model.query or "")
-	ui.text("count", string.format("%d/%d", model.shown or 0, model.total or 0))
+	local query: string = model.query or ""
+	if query ~= last_query then
+		ui.field("q", query)
+		last_query = query
+	end
+	local count = string.format("%d/%d", model.shown or 0, model.total or 0)
+	if count ~= last_count then
+		ui.text("count", count)
+		last_count = count
+	end
+	local rows: { Row } = model.rows or {}
+	local sigs: { string } = {}
+	local same = #rows > 0 and #rows == #last_rows
+	for i, row in rows do
+		sigs[i] = row_sig(row)
+		if same and sigs[i] ~= last_sigs[i] then
+			same = false
+		end
+	end
+	if same then
+		-- Selection only. Restyle the old and new selected rows.
+		local sel: number = model.selected
+		if sel ~= last_sel then
+			for _, i in { last_sel, sel } do
+				local row = rows[i]
+				if row ~= nil and not (row.header or row.tab or row.more) then
+					local rk = "r" .. row.key
+					ui.classes(rk, row_class(row, i == sel))
+					ui.attr(rk, "aria-selected", if i == sel then "true" else "false")
+				end
+			end
+			last_sel = sel
+		end
+		local cur = rows[sel]
+		if cur ~= nil then
+			scroll_to(ui, "r" .. cur.key)
+		end
+		return
+	end
 	for _, k in row_keys do
 		ui.remove(k)
 	end
 	row_keys = {}
 	payloads = {}
-	local rows: { Row } = model.rows or {}
+	last_rows = rows
+	last_sigs = sigs
+	last_sel = model.selected
 	if #rows == 0 then
-		render_empty(ui, model.query or "")
+		last_rows = {}
+		render_empty(ui, query)
 		return
 	end
+	local selected_key: string? = nil
 	for i, row in rows do
 		local rk = "r" .. row.key
 		add_key(rk)
@@ -192,7 +270,13 @@ local function sync(ui: any, model: any)
 			render_header(ui, rk, row)
 		else
 			render_row(ui, rk, row, i == model.selected)
+			if i == model.selected then
+				selected_key = rk
+			end
 		end
+	end
+	if selected_key ~= nil then
+		scroll_to(ui, selected_key)
 	end
 end
 
@@ -200,10 +284,15 @@ return {
 	mount = function(ui: any, model: any)
 		row_keys = {}
 		payloads = {}
+		last_rows = {}
+		last_sigs = {}
+		last_sel = 0
+		last_query = nil
+		last_count = nil
 		ui.el("root", "", "section")
 		ui.classes("root", "fff-root")
 		ui.el("card", "root", "div")
-		ui.classes("card", "fff-card")
+		ui.classes("card", "fff-card fff-z" .. tostring(model.ui_font or 13))
 		ui.el("head", "card", "div")
 		ui.classes("head", "fff-head")
 		ui.el("glass", "head", "span")
@@ -211,6 +300,7 @@ return {
 		ui.el("q", "head", "input")
 		ui.classes("q", "fff-input")
 		ui.attr("q", "placeholder", "terminal name, /cwd, @session, !program")
+		ui.attr("q", "aria-label", "Find a terminal")
 		ui.bind("q", "input")
 		ui.shortcut("q", "up", "up")
 		ui.shortcut("q", "down", "down")
@@ -218,7 +308,10 @@ return {
 		ui.shortcut("q", "ctrl+b", "ctrlb", { label = "Pin/unpin selected terminal", category = "fff-nav" })
 		ui.el("count", "head", "span")
 		ui.classes("count", "fff-count")
+		ui.attr("count", "aria-live", "polite")
 		ui.el("list", "card", "ul")
+		ui.attr("list", "role", "listbox")
+		ui.attr("list", "aria-label", "Terminals")
 		ui.classes("list", "fff-list")
 		ui.el("foot", "card", "div")
 		ui.classes("foot", "fff-foot")

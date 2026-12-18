@@ -41,6 +41,8 @@ in {
     ".omp/agent/mcp.json".source = link "omp/mcp.json";
     ".omp/agent/commands".source = link "omp/commands";
     ".omp/agent/extensions".source = link "omp/extensions";
+    ".omp/agent/hooks/pre/worktrunk.ts".source = link "omp/hooks/pre/worktrunk.ts";
+    ".omp/agent/i-have-adhd.json".source = link "omp/i-have-adhd.json";
     ".zsh/zsh-autosuggestions".source = .././shell/zsh-autosuggestions;
     ".config/starship.toml".source = link "shell/starship.toml";
     ".config/zellij/config.kdl".source = link "shell/zellij.kdl";

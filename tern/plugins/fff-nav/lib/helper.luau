@@ -7,6 +7,8 @@
 -- its SHA-256 against the digest pinned in PINS, extracts it and moves it into
 -- the cache. Every step runs in a process callback: timers do not fire while
 -- the UI is idle (notes/live-verify.md).
+local once = require("./once")
+
 local M = {}
 
 local HELPER_VERSION = "0.1.0"
@@ -134,22 +136,31 @@ function M.path(): string?
 	return nil
 end
 
-local in_flight = false
-local waiters: { Callback } = {}
--- Set once an attempt fails; later ensure calls fail at once without a retry.
-local failure: string? = nil
+-- Install state machine. "Installed" is not a phase: it is read from disk by
+-- M.path(), so a finished install returns to "idle" and `ensure` sees the file.
+--
+--   idle       --ensure, no binary on disk-->  installing
+--   installing --ensure--------------------->  installing   (caller joins waiters)
+--   installing --attempt succeeds----------->  idle
+--   installing --attempt fails-------------->  failed       (carries the reason)
+--   failed     --ensure--------------------->  failed       (calls back at once, no retry)
+export type Phase = "idle" | "installing" | "failed"
+type Status = { phase: Phase, reason: string? }
 
--- Test seam: clears the single-flight and failure state.
+local status: Status = { phase = "idle", reason = nil }
+local waiters: { Callback } = {}
+
+-- Test seam: back to idle with no waiters.
 function M._reset()
-	in_flight = false
+	status = { phase = "idle", reason = nil }
 	waiters = {}
-	failure = nil
 end
 
 local function finish(path: string?, err: string?, cx: any?)
-	in_flight = false
 	if err ~= nil then
-		failure = err
+		status = { phase = "failed", reason = err }
+	else
+		status = { phase = "idle", reason = nil }
 	end
 	local list = waiters
 	waiters = {}
@@ -189,7 +200,7 @@ end
 -- Runs one install. Each step continues in the process callback of the one
 -- before; `fail` cleans the temp dir and ends the attempt once.
 local function install(h: Host)
-	local finished = false
+	local attempt = once.new()
 	local tmp = ""
 	local asset = ""
 	local tar_path = ""
@@ -197,10 +208,9 @@ local function install(h: Host)
 	local bin_tmp = ""
 
 	local function fail(reason: string, cx: any?)
-		if finished then
+		if not once.settle(attempt) then
 			return
 		end
-		finished = true
 		if tmp ~= "" then
 			pcall(h.fs.remove, tmp)
 		end
@@ -209,7 +219,7 @@ local function install(h: Host)
 
 	local function run(argv: { string }, opts: ProcOpts, k: Cont)
 		local ok, err = pcall(h.process.run, argv, opts, function(r: ProcessResult, cx: any?)
-			if not finished then
+			if not once.is_settled(attempt) then
 				k(r, cx)
 			end
 		end)
@@ -232,7 +242,7 @@ local function install(h: Host)
 	end
 
 	local function step_done(cx: any?)
-		finished = true
+		once.settle(attempt)
 		pcall(h.fs.remove, tmp)
 		finish(final, nil, cx)
 	end
@@ -375,12 +385,12 @@ function M.ensure(cb: Callback)
 		cb(found, nil, nil)
 		return
 	end
-	if failure ~= nil then
-		cb(nil, failure, nil)
+	if status.phase == "failed" then
+		cb(nil, status.reason, nil)
 		return
 	end
 	table.insert(waiters, cb)
-	if in_flight then
+	if status.phase == "installing" then
 		return
 	end
 	local h = host()
@@ -388,7 +398,7 @@ function M.ensure(cb: Callback)
 		finish(nil, "no tern host", nil)
 		return
 	end
-	in_flight = true
+	status = { phase = "installing", reason = nil }
 	install(h)
 end
 

@@ -44,17 +44,25 @@ end
 -- cx.layout:focus only reaches tab 1 of another session. Switching the
 -- session, then goto_tab to the pane's tab position, then focus works for
 -- any tab. All steps run in this one handler: no timers.
-function M.go_to_pane(cx: any, pane: number): boolean
+-- Returns false when the pane's tab is unknown. Returns false plus the error
+-- text when switching or focusing raises, such as a session that cannot be
+-- shown right now.
+function M.go_to_pane(cx: any, pane: number): (boolean, string?)
 	local tab = tab_by_id(cx, cx.session:tab_of(pane))
 	if tab == nil then
-		return false
+		return false, nil
 	end
-	if tab.session ~= collect.current_session(cx) then
-		cx.sessions:switch(tab.session)
-		cx:action("goto_tab:" .. tostring(tab.position))
+	local ok, err = pcall(function()
+		if tab.session ~= collect.current_session(cx) then
+			cx.sessions:switch(tab.session)
+			cx:action("goto_tab:" .. tostring(tab.position))
+		end
+		cx.layout:focus(pane)
+	end)
+	if not ok then
+		return false, tostring(err)
 	end
-	cx.layout:focus(pane)
-	return true
+	return true, nil
 end
 
 -- Focuses `entry`. Records the origin as the previous pane and touches the
@@ -66,9 +74,22 @@ function M.navigate(cx: any, entry: model.Entry, entries: { model.Entry }): bool
 	if dest == nil then
 		return false
 	end
+	if entry.host_down ~= nil then
+		cx:toast("warning", "That host is " .. entry.host_down .. ", not connected")
+		return false
+	end
 	local origin = cx.session:focused()
-	if not pane_alive(cx, dest) or not M.go_to_pane(cx, dest) then
+	if not pane_alive(cx, dest) then
 		cx:toast("error", "Terminal is gone")
+		return false
+	end
+	local went, err = M.go_to_pane(cx, dest)
+	if not went then
+		if err ~= nil then
+			cx:toast("error", "Could not switch to that terminal: " .. string.sub(err, 1, 120))
+		else
+			cx:toast("error", "Terminal is gone")
+		end
 		return false
 	end
 	if origin ~= nil and origin ~= dest then

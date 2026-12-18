@@ -5,6 +5,7 @@
 
 local model = require("./model")
 local helper = require("./helper")
+local once = require("./once")
 
 local M = {}
 
@@ -203,9 +204,9 @@ function M.search(query: string, cfg: Config, cb: (dirs: { model.Entry }, err: s
 		return
 	end
 
-	local done = false
+	local job = once.new()
 	local function deliver(dirs: { model.Entry }, err: string?)
-		done = true
+		once.settle(job)
 		cb(dirs, err)
 	end
 
@@ -246,7 +247,7 @@ function M.search(query: string, cfg: Config, cb: (dirs: { model.Entry }, err: s
 		end)
 	end)
 	if not ok then
-		if done then
+		if once.is_settled(job) then
 			error(err, 0)
 		end
 		deliver({}, "helper unavailable: " .. tostring(err))
