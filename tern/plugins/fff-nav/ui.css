@@ -1,8 +1,11 @@
 /* fff-nav picker. Loaded as a global sheet, so every selector hangs off .fff-root.
  * Colours come from the theme variables, so light and dark both follow the
- * user's theme. The look borrows from the terminal it navigates: a shell
- * prompt in the header, matched characters drawn as selected cells, and the
- * same @session syntax the query uses on every session label. */
+ * user's theme. The look borrows from tmux: a status-line row of modes on top
+ * and a choose-tree list under it. Tree rails join sessions, tabs and panes, and
+ * the selected row is a solid accent bar that starts where its rail ends, so the
+ * rail points at it. That bar is the only solid accent block in the card. Matched
+ * characters are drawn as selected cells, and every session label is spelled
+ * with the same @session syntax the query uses. */
 .fff-root {
 	position: fixed;
 	inset: 0;
@@ -22,11 +25,11 @@
 /* Card */
 .fff-root .fff-card {
 	width: min(680px, calc(92vw / var(--fff-z, 1)));
-	max-height: calc(78vh / var(--fff-z, 1));
+	height: calc(78vh / var(--fff-z, 1));
 	display: flex;
 	flex-direction: column;
 	overflow: hidden;
-	border-radius: var(--r-panel, 16px);
+	border-radius: var(--r-panel, 10px);
 	border: 1px solid var(--l3, rgba(127, 127, 127, 0.3));
 	background: var(--bg-4, #fff);
 	box-shadow:
@@ -70,26 +73,61 @@
 .fff-root .fff-z39 { zoom: 3.0000; --fff-z: 3.0000; }
 .fff-root .fff-z40 { zoom: 3.0769; --fff-z: 3.0769; }
 
-/* Header: a shell prompt, the query, the count */
+/* Mode row: a tmux status line across the top. Four tabs, each a name and its
+ * chord; the active one is underlined in the accent. Hidden when the model sends no modes. */
+.fff-root .fff-modes {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: stretch;
+	height: 30px;
+	box-sizing: border-box;
+	padding: 0;
+	border-bottom: 1px solid var(--l2, rgba(127, 127, 127, 0.22));
+	background: color-mix(in srgb, var(--t1, #1b1c20) 5%, transparent);
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 12px;
+}
+.fff-root .fff-modes.fff-modes-off { display: none; }
+.fff-root .fff-modetab {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 14px;
+	color: var(--t2, #55575f);
+}
+.fff-root .fff-modekey {
+	color: var(--t3, #8a8a92);
+	font-size: 11px;
+}
+.fff-root .fff-modetab.fff-on {
+	color: var(--t1, #1b1c20);
+	font-weight: 700;
+	box-shadow: inset 0 -2px 0 var(--accent, #3d6fff);
+}
+
+/* Header: the logo's three letters and the query. The mark is a mask, so it takes
+ * theme colours: --t1 for all of it, with the accent over the corner that holds
+ * only the third f. */
 .fff-root .fff-head {
 	flex: 0 0 auto;
 	display: flex;
 	align-items: center;
-	gap: 10px;
-	height: 50px;
+	gap: 12px;
+	height: 48px;
 	box-sizing: border-box;
 	padding: 0 16px 0 14px;
 	border-bottom: 1px solid var(--l2, rgba(127, 127, 127, 0.22));
 }
-.fff-root .fff-search::before {
-	content: "❯";
-	display: inline-block;
-	width: 2ch;
-	text-align: center;
-	font-family: var(--mono, ui-monospace, monospace);
-	font-size: 15px;
-	font-weight: 700;
-	color: var(--accent, #3d6fff);
+.fff-root .fff-search {
+	--mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='87 77 356 356'%3E%3Cpath d='M243 105H207A100 100 0 0 0 107 205V425M107 213H179M343 157H307A100 100 0 0 0 207 257V425M207 265H279M443 209H407A100 100 0 0 0 307 309V425M307 317H379' fill='none' stroke='%23000' stroke-width='40'/%3E%3C/svg%3E");
+	flex: 0 0 auto;
+	width: 18px;
+	height: 18px;
+	background:
+		linear-gradient(var(--accent, #3d6fff) 0 0) 100% 100% / 44.9% 70.2% no-repeat,
+		var(--t1, #1b1c20);
+	-webkit-mask: var(--mark) center / contain no-repeat;
+	mask: var(--mark) center / contain no-repeat;
 }
 .fff-root .fff-input {
 	flex: 1 1 auto;
@@ -97,8 +135,8 @@
 	border: 0;
 	outline: none;
 	background: transparent;
-	font: inherit;
-	font-size: 16px;
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 15px;
 	color: var(--t1, #1b1c20);
 	padding: 0;
 }
@@ -111,7 +149,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* List */
+/* List. Everything inside is mono, like a terminal tree. */
 .fff-root .fff-list {
 	flex: 1 1 auto;
 	min-height: 0;
@@ -120,13 +158,16 @@
 	list-style: none;
 	overflow-y: auto;
 	scrollbar-width: thin;
+	font-family: var(--mono, ui-monospace, monospace);
 }
 
-/* Gutter: 2ch wide in the mono face, the first column of every row. Holds the
- * busy dot; depth classes below indent it. */
+/* Gutter: 2ch wide, the first column of every row. Holds the busy dot and the
+ * tree rails. It stretches to the full row height so the rails join row to row. */
 .fff-root .fff-gut {
+	position: relative;
 	flex: 0 0 2ch;
 	width: 2ch;
+	align-self: stretch;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -148,9 +189,51 @@
 	.fff-root .fff-busy { animation: none; }
 }
 
-/* Hierarchy is indent only: depth shifts the gutter */
+/* Depth shifts the gutter. Rails hang off the gutter's left edge. */
 .fff-root .fff-d1 .fff-gut { margin-left: 14px; }
 .fff-root .fff-d2 .fff-gut { margin-left: 28px; }
+
+/* Tree rails, as in choose-tree. Each depth-1 or depth-2 gutter draws a
+ * vertical line (::before) and a short stub into the row (::after). On the last
+ * sibling ::before draws both, as a rounded elbow ending at the row's middle. */
+.fff-root .fff-d1 .fff-gut::before,
+.fff-root .fff-d2 .fff-gut::before {
+	content: "";
+	position: absolute;
+	box-sizing: border-box;
+	left: -7px;
+	top: 0;
+	bottom: 0;
+	width: 7px;
+	border-left: 1px solid var(--l3, rgba(127, 127, 127, 0.3));
+}
+.fff-root .fff-d1.fff-last .fff-gut::before,
+.fff-root .fff-d2.fff-last .fff-gut::before {
+	bottom: 50%;
+	border-bottom: 1px solid var(--l3, rgba(127, 127, 127, 0.3));
+	border-bottom-left-radius: 5px;
+}
+.fff-root .fff-d1:not(.fff-last) .fff-gut::after,
+.fff-root .fff-d2:not(.fff-last) .fff-gut::after {
+	content: "";
+	position: absolute;
+	left: -6px;
+	top: calc(50% - 1px);
+	width: 6px;
+	height: 1px;
+	background: var(--l3, rgba(127, 127, 127, 0.3));
+}
+/* The depth-1 ancestor rail for a depth-2 row whose parent has later siblings.
+ * It sits on the row itself, 21px left of the depth-2 gutter, full height. */
+.fff-root .fff-d2.fff-cont::before {
+	content: "";
+	position: absolute;
+	left: 15px;
+	top: 0;
+	bottom: 0;
+	width: 1px;
+	background: var(--l3, rgba(127, 127, 127, 0.3));
+}
 
 /* Session and tab headers. Not bound, so they never take hover or selection.
  * A session opens with a hairline across the card, except the first. */
@@ -164,7 +247,7 @@
 	cursor: default;
 }
 .fff-root .fff-group {
-	height: 30px;
+	height: 28px;
 	margin-top: 6px;
 	padding-top: 2px;
 	border-top: 1px solid var(--l2, rgba(127, 127, 127, 0.22));
@@ -173,15 +256,22 @@
 	margin-top: 0;
 	border-top: 0;
 }
-.fff-root .fff-tab { height: 28px; }
+.fff-root .fff-tab { height: 24px; }
+/* Headers hold no busy dot, so their gutter shrinks until the first character
+ * sits right above the rail of its children. */
+.fff-root .fff-group .fff-gut,
+.fff-root .fff-tab .fff-gut {
+	flex-basis: 3px;
+	width: 3px;
+}
 .fff-root .fff-name {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 .fff-root .fff-group .fff-name {
-	font-size: 13px;
-	font-weight: 650;
+	font-size: 12.5px;
+	font-weight: 700;
 	color: var(--t1, #1b1c20);
 }
 .fff-root .fff-group .fff-name::before {
@@ -191,11 +281,11 @@
 	color: var(--t3, #8a8a92);
 }
 .fff-root .fff-tab .fff-name {
-	font-size: 12px;
-	font-weight: 500;
-	color: var(--t2, #55575f);
+	font-size: 11.5px;
+	font-weight: 400;
+	color: var(--t3, #8a8a92);
 }
-.fff-root .fff-name-cur { color: var(--accent-ink, var(--accent, #3d6fff)); }
+.fff-root .fff-tab .fff-name.fff-name-cur { color: var(--accent-ink, var(--accent, #3d6fff)); }
 .fff-root .fff-group .fff-detail,
 .fff-root .fff-tab .fff-detail {
 	margin-left: 8px;
@@ -205,8 +295,8 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Leaf rows: 30px tall. The selected row is tinted and carries a cursor bar,
- * so it reads by shape as well as colour. */
+/* Leaf rows: 30px tall. Hover and selection paint ::after, a bar behind the row
+ * that starts at the gutter (--bar), so the rails stay outside it. */
 .fff-root .fff-row {
 	position: relative;
 	display: flex;
@@ -215,28 +305,23 @@
 	box-sizing: border-box;
 	padding: 0 10px 0 8px;
 	margin: 0 6px;
-	border-radius: var(--r-chip, 6px);
+	isolation: isolate;
 	white-space: nowrap;
 	cursor: default;
 }
-.fff-root .fff-row:hover {
+.fff-root .fff-row.fff-d1 { --bar: 22px; }
+.fff-root .fff-row.fff-d2 { --bar: 36px; }
+.fff-root .fff-row::after {
+	content: "";
+	position: absolute;
+	inset: 0 0 0 var(--bar, 0);
+	z-index: -1;
+	border-radius: var(--r-chip, 6px);
+}
+.fff-root .fff-row:hover::after {
 	background: color-mix(in srgb, var(--t1, #1b1c20) 5%, transparent);
 }
 .fff-root .fff-row.fff-off { opacity: 0.55; }
-.fff-root .fff-sel,
-.fff-root .fff-sel:hover {
-	background: color-mix(in srgb, var(--accent, #3d6fff) 12%, transparent);
-}
-.fff-root .fff-sel::before {
-	content: "";
-	position: absolute;
-	left: 0;
-	top: 6px;
-	bottom: 6px;
-	width: 3px;
-	border-radius: 0 2px 2px 0;
-	background: var(--accent, #3d6fff);
-}
 
 /* Program chip, toned by kind. --tone is set per kind below; the ink leans
  * toward the theme's text colour so it stays legible on its own tint. */
@@ -270,6 +355,20 @@
 .fff-root .fff-k-shell { --tone: var(--t2, #55575f); }
 .fff-root .fff-k-other { --tone: var(--t1, #1b1c20); }
 .fff-root .fff-k-dir { --tone: var(--t3, #8a8a92); }
+/* Worktrunk and PR rows: same tone pattern as the program chips. */
+.fff-root .fff-k-pr { --tone: var(--accent); }
+.fff-root .fff-k-pr-draft { --tone: var(--t3); }
+.fff-root .fff-k-jira,
+.fff-root .fff-k-jira-bug {
+	box-sizing: content-box;
+	min-width: 5ch;
+	text-align: center;
+}
+.fff-root .fff-k-jira { --tone: var(--accent); }
+.fff-root .fff-k-jira-bug { --tone: var(--bad, #c2335f); }
+.fff-root .fff-k-jira-state { --tone: var(--t3); }
+.fff-root .fff-k-wt { --tone: var(--t2); }
+.fff-root .fff-k-main { --tone: var(--t1); }
 
 /* Path: basename bold and never cut; the parent shrinks from the left with an
  * ellipsis. */
@@ -277,7 +376,7 @@
 	display: flex;
 	align-items: baseline;
 	min-width: 0;
-	flex: 1 1 0;
+	flex: 1 1 auto;
 	margin-right: 8px;
 	overflow: hidden;
 	font-family: var(--mono, ui-monospace, monospace);
@@ -310,7 +409,7 @@
 /* Muted secondary text; a single line that ellipsises */
 .fff-root .fff-sec {
 	flex: 0 1 auto;
-	max-width: 26%;
+	max-width: 55%;
 	min-width: 0;
 	margin-left: 10px;
 	overflow: hidden;
@@ -328,6 +427,8 @@
 	font-size: 11px;
 	color: color-mix(in srgb, var(--bad, #c2335f) 70%, var(--t1, #1b1c20));
 }
+/* A draft is a state, not a problem. */
+.fff-root .fff-k-pr-draft ~ .fff-status { color: var(--t3, #8a8a92); }
 .fff-root .fff-pin {
 	flex: 0 0 auto;
 	margin-left: 10px;
@@ -358,11 +459,32 @@
 }
 .fff-root .fff-crumb::before { content: "@"; }
 
-/* On the tinted selected row the muted text steps up a level */
+/* Selected row: a solid accent bar with inverted ink. Its rail stub takes the
+ * accent too, so the tree visibly leads to it. */
+.fff-root .fff-sel::after,
+.fff-root .fff-sel:hover::after { background: var(--accent, #3d6fff); }
+.fff-root .fff-sel .fff-parent,
+.fff-root .fff-sel .fff-base,
+.fff-root .fff-sel .fff-sec,
+.fff-root .fff-sel .fff-crumb,
+.fff-root .fff-sel .fff-pin,
+.fff-root .fff-sel .fff-cur,
+.fff-root .fff-sel .fff-chip,
+.fff-root .fff-sel .fff-status,
+.fff-root .fff-sel .fff-hit { color: var(--bg-4, #fff); }
 .fff-root .fff-sel .fff-parent,
 .fff-root .fff-sel .fff-sec,
-.fff-root .fff-sel .fff-pin,
-.fff-root .fff-sel .fff-crumb { color: var(--t2, #55575f); }
+.fff-root .fff-sel .fff-crumb { opacity: 0.8; }
+.fff-root .fff-sel .fff-chip {
+	background: color-mix(in srgb, var(--bg-4, #fff) 18%, transparent);
+}
+.fff-root .fff-sel .fff-hit {
+	background: transparent;
+	box-shadow: inset 0 -2px 0 var(--bg-4, #fff);
+}
+.fff-root .fff-sel .fff-busy { background: var(--bg-4, #fff); }
+.fff-root .fff-sel:not(.fff-last) .fff-gut::after { background: var(--accent, #3d6fff); }
+.fff-root .fff-sel.fff-last .fff-gut::before { border-color: var(--accent, #3d6fff); }
 
 /* "more" footer row, not selectable */
 .fff-root .fff-more {
@@ -403,35 +525,52 @@
 	color: var(--t2, #55575f);
 }
 
-/* Keys in the footer and tips: the terminal face on a faint well */
+/* Keys in the footer and tips: bare terminal glyphs, bold ink, no well */
 .fff-root .fff-kbd {
 	display: inline-block;
-	padding: 0 5px;
+	padding: 0;
 	line-height: 18px;
 	text-align: center;
 	font-family: var(--mono, ui-monospace, monospace);
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 700;
 	color: var(--t1, #1b1c20);
-	background: color-mix(in srgb, var(--t1, #1b1c20) 7%, transparent);
-	border-radius: 4px;
+	background: none;
 }
 
-/* Footer hints */
+/* Footer: a status line like tmux's, mono 11px */
 .fff-root .fff-foot {
 	flex: 0 0 auto;
 	display: flex;
 	align-items: center;
 	gap: 16px;
-	height: 36px;
+	height: 32px;
 	box-sizing: border-box;
 	padding: 0 14px;
 	border-top: 1px solid var(--l2, rgba(127, 127, 127, 0.22));
-	font-size: 11.5px;
+	font-family: var(--mono, ui-monospace, monospace);
+	font-size: 11px;
 	color: var(--t3, #8a8a92);
 }
 .fff-root .fff-hint {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
+}
+
+/* Bar above the footer. Info is muted; a confirm strip takes the accent.
+ * Hidden when the model sends no bar text. */
+.fff-root .fff-bar {
+	flex: 0 0 auto;
+	box-sizing: border-box;
+	padding: 6px 14px;
+	line-height: 18px;
+	font-size: 11.5px;
+	border-top: 1px solid var(--l2);
+}
+.fff-root .fff-bar.fff-bar-off { display: none; }
+.fff-root .fff-bar.fff-bar-info { color: var(--t2); }
+.fff-root .fff-bar.fff-bar-confirm {
+	color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 12%, transparent);
 }

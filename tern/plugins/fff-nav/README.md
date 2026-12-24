@@ -1,6 +1,6 @@
 <div align="center">
 
-# fff-nav
+<img src="assets/logo.svg" alt="fff-nav" width="144" />
 
 Fuzzy-jump to any terminal pane by its working directory, across every Tern session.
 
@@ -8,6 +8,10 @@ Fuzzy-jump to any terminal pane by its working directory, across every Tern sess
 [![Release](https://img.shields.io/github/v/release/ditwrd/tern-fff?style=for-the-badge)](https://github.com/ditwrd/tern-fff/releases)
 [![Stars](https://img.shields.io/github/stars/ditwrd/tern-fff?style=for-the-badge)](https://github.com/ditwrd/tern-fff/stargazers)
 
+</div>
+
+<div align="center">
+  <img src="assets/screenshots/panes.png" alt="The picker lists panes as a tree of space, tab and pane, with a mode bar for panes, worktrunk, prs and jira" width="680" />
 </div>
 
 ## What is this?
@@ -21,6 +25,7 @@ What it adds over Tern's built-in navigator:
 - **All machines.** Panes on remote Tern hosts are listed under `<host> · <space>`, and focus works across hosts.
 - **Directories.** Queries also search directories under configured roots and open a match in a new tab.
 - **Pin and jump back.** Pinned panes rank first. One command toggles between the last two panes.
+- **Jira.** Browse your open Jira issues and turn one into a worktree branch.
 
 ```mermaid
 graph LR
@@ -41,9 +46,13 @@ graph LR
 tern plugin install github.com/ditwrd/tern-fff
 ```
 
-Then run **Go to terminal (by cwd)...** from the palette, or bind it. The plugin also provides the `jump-back` and `toggle-pin` commands.
+Then run **Go to terminal (by cwd)...** from the palette, or bind it. The plugin also provides the `jump-back` and `toggle-pin` commands, and **Worktrunk and PRs...** (`ctrl+alt+shift+r`) for switching worktrees and pull requests.
 
 ## Usage
+
+The bar at the top shows the four modes and their keys: panes (`Ctrl+G`), worktrunk (`Ctrl+T`), PRs (`Ctrl+P`) and Jira (`Ctrl+J`).
+
+<img src="assets/screenshots/search.png" alt="Typing api filters the panes to a flat list with the matched characters highlighted" width="560" />
 
 **Live query.** Rows re-rank and re-highlight on every keystroke. Up/Down move over rows (group headers are skipped). Enter goes to the pane or opens the directory. In the picker, Ctrl+B pins or unpins the selected terminal.
 
@@ -52,6 +61,51 @@ Then run **Go to terminal (by cwd)...** from the palette, or bind it. The plugin
 - `@space`: matches the space name. For remote panes, it also matches the host name.
 - `!program`: matches the running program.
 - `/path`: matches the working directory.
+
+## Worktrunk and PRs
+
+Run **Worktrunk and PRs...** to list the git worktrees and open pull requests of the repo that holds the focused pane. It needs [worktrunk](https://worktrunk.dev) (`wt`). Pull requests also need `gh`. Worktrees show at once, pull requests stream in when `gh` answers. A pull request whose branch already has a worktree shows as one row.
+
+<img src="assets/screenshots/worktrunk.png" alt="Worktrunk mode lists the repo's worktrees with their branch and pull request title" width="560" />
+
+<img src="assets/screenshots/prs.png" alt="PR mode lists open pull requests with number, branch and title" width="560" />
+
+| Key | Action |
+|-----|--------|
+| Enter | Switch the focused pane to the row. It types `wt switch <branch>` (or `wt switch pr:N`) at the prompt. A busy pane, such as an editor, opens a new space instead. |
+| Shift+Enter | Open the row in a new space. |
+| Ctrl+N / Ctrl+Shift+N | Create the branch named by the query, here or in a new space. |
+| Ctrl+X | Remove the selected worktree. Enter confirms, any other key cancels. The main worktree cannot be removed. |
+| Ctrl+B | In PR mode, open the pull request in the browser. In pane mode, pin. |
+| Ctrl+G / Ctrl+T / Ctrl+P | Switch between panes, worktrunk and pull request modes. |
+| `:command` | Run any `wt` command, for example `:merge`. |
+| `#query` | In worktrunk mode, search open pull requests by number, title, branch or author. Enter switches to the PR. |
+
+Typed names follow git rules: spaces become `-`, characters git forbids are dropped.
+
+## Jira
+
+Press **Ctrl+J** in any picker mode. The command palette also has **Jira issues...** (no key bound).
+
+Jira mode needs `twg`, the Atlassian Teamwork Graph CLI, on `PATH`. Log in once with `twg login` (browser OAuth). The plugin stores no token and never runs `twg login` itself. When you are logged out, the list shows one row: `Not logged in. Press Enter to run twg login`. Enter types `twg login` into the focused pane, so you finish the browser login there. A busy pane opens a new space instead.
+
+The default list is your open issues: assigned to you, not Done, newest update first, up to 50 rows. Typing filters that list locally. The last list stays in memory for the session. It shows at once and refreshes in the background. Nothing is written to disk.
+
+<img src="assets/screenshots/jira.png" alt="Jira mode lists open issues, and the footer shows the branch that Enter creates" width="560" />
+
+| Key | Action |
+|-----|--------|
+| Enter | Switch to the worktree whose branch contains the issue key. If there is none, create `type/KEY-slug` with `wt switch -c` in the focused pane. A busy pane opens a new space instead. |
+| Shift+Enter | Same as Enter, in a new space. |
+| Ctrl+Y | Cycle the branch type for the selected issue: feat, fix, hotfix, chore. Refused once a worktree holds the key. |
+| Ctrl+B | Open the selected issue in the browser. |
+| Ctrl+R | Refresh the list. |
+| `/text` | Search Jira on the server for `text`: 20 rows, after a 0.4 s pause. |
+| `KEY-123` | Fetch one issue by key when it is not in the list. |
+
+Branch names look like `fix/PLAT-123-login-redirect`: the type, the issue key, then the summary as a lowercase slug of at most 40 characters. The type comes from the issue type: Bug gives `fix`, Hotfix gives `hotfix`, anything else gives `feat`. The footer bar shows the action and branch Enter will use, for example `↵ create feat/PLAT-123-...`.
+
+Jira mode works for the repo that holds the focused pane, as worktrunk mode does. `wt` runs on this machine, so a pane on a remote host has no repo here. On such a pane, Enter does nothing.
 
 ## Helper binary
 
@@ -89,6 +143,8 @@ tern-fff/
 │   ├── workflows/
 │   ├── CODEOWNERS
 │   └── dependabot.yml
+├── assets/
+│   └── logo.svg
 ├── helper/
 │   ├── src/
 │   ├── tests/
@@ -96,10 +152,13 @@ tern-fff/
 │   ├── Cargo.toml
 │   └── build.sh
 ├── lib/
+│   ├── branch.luau
 │   ├── collect.luau
 │   ├── dirs.luau
 │   ├── focus.luau
 │   ├── helper.luau
+│   ├── issue.luau
+│   ├── jira.luau
 │   ├── match.luau
 │   ├── model.luau
 │   └── state.luau
@@ -152,6 +211,19 @@ bash helper/build.sh                            # build bin/fff-nav-match for lo
 - The built-in scorer works on ASCII only, with no typo tolerance and no directory search.
 - Directory search runs on this machine only, not on remote hosts.
 - Remote pane `cwd` is empty until that pane's shell reports it.
+- Jira mode shows one site, the one `twg` is logged into. It needs `twg` on `PATH`.
+
+## Acknowledgements
+
+`fff-nav` is a small plugin that stands on other people's work. Thank you to:
+
+- **[Tern](https://docs.stencil.so/tern)** by Stencil. The terminal multiplexer, its Luau plugin API and its native palette are the host and the design reference. The picker follows the palette's look so it scales with the UI font and the theme.
+- **[fff](https://github.com/dmtrKovalenko/fff)** by Dmitriy Kovalenko. Its `fff-search` crate (MIT) powers directory search. Its fuzzy matching, which is tuned for file names and paths, is the model for how queries are scored here. The helper pins `fff-search` to an exact version.
+- **[frizbee](https://github.com/saghen/frizbee)** by saghen, and its `neo_frizbee` crate (MIT). It is the SIMD typo-tolerant matcher behind the ranking.
+- **[herdr-navigator](https://github.com/thanhdat77/herdr-navigator)** by thanhdat77. It is the reference for the ranking behaviour: every word must match (AND) and the whole row is one haystack. `fff-nav` copies that behaviour, not its code.
+- **[Luau](https://luau.org)**, **[Rust](https://www.rust-lang.org)** and **[mise](https://mise.jdx.dev)**. The language, the helper and the tooling.
+
+The logo is original artwork for this project. It does not use the marks of any project above.
 
 ## Contributing
 

@@ -1,13 +1,20 @@
 # AeroSpace config — macOS counterpart of hypr/config/keybinds.lua.
-# Symlinked to ~/.config/aerospace/aerospace.toml by config/darwin.nix.
+# Symlinked to ~/.aerospace.toml by config/darwin.nix.
 # mainMod = alt, same as Hyprland. Optionally reload after editing: aerospace reload-config
 
 config-version = 2
 start-at-login = true
 auto-reload-config = true
 
-# App autostart is a login-item concern on macOS, not the WM's job.
-after-startup-command = []
+# Launched on AeroSpace startup (start-at-login); the rules below place them.
+after-startup-command = [
+    'exec-and-forget open -b so.stencil.tern',
+    # -n forwards the profile flag to an already running Chrome. The sleep keeps
+    # two cold starts from racing.
+    """exec-and-forget open -na 'Google Chrome' --args --profile-directory=Default; sleep 2; open -na 'Google Chrome' --args --profile-directory='Profile 1'""",
+    'exec-and-forget open -b com.mosyle.macos.selfservice.business',
+    'exec-and-forget open -b com.metrolist.desktop',
+]
 
 # dwindle ≈ tiles; 'auto' picks the orientation from the window's aspect ratio.
 default-root-container-layout = 'tiles'
@@ -40,30 +47,40 @@ right = 16
 [focus-follows-mouse]
 enabled = true
 
-# hypr windowrules.lua float list has no macOS counterpart beyond Finder and
-# System Settings; rules 3-4 mirror autostart.lua's pre-warmed kitty on ws 1 and
-# zen on ws 2. Bundle ids from AeroSpace's own list (com.apple.*); kitty's is the
-# one its macOS bundle ships with - confirm on the Mac with `aerospace list-apps`
-# rather than trusting it blind.
+# Tile every window, including dialogs AeroSpace would float. Must stay first,
+# and check-further-callbacks lets the workspace rules below still run.
+# Popups (menus, tooltips) are unmanaged by AeroSpace and never reach callbacks.
 [[on-window-detected]]
-if = 'test %{app-bundle-id} = com.apple.finder'
-run = 'layout floating'
+if = 'true'
+check-further-callbacks = true
+run = 'layout tiling'
 
 [[on-window-detected]]
-if = 'test %{app-bundle-id} = com.apple.systempreferences'
-run = 'layout floating'
-
-[[on-window-detected]]
-if = 'test %{app-bundle-id} = net.kovidgoyal.kitty'
+if = 'test %{app-bundle-id} = so.stencil.tern'
 run = 'move-node-to-workspace 1'
 
+# Chrome profiles are only distinguishable by the window title suffix:
+# work (--profile-directory=Default) on 2, personal ('Profile 1') on 3.
 [[on-window-detected]]
-if = 'test %{app-bundle-id} = com.apple.Safari'
+# '.$' is the closing parenthesis of "(shippit.com)", matched without escapes.
+if = "test %{app-bundle-id} = com.google.Chrome && test %{window-title} ~= 'shippit.com.$'"
 run = 'move-node-to-workspace 2'
+
+[[on-window-detected]]
+if = "test %{app-bundle-id} = com.google.Chrome && test %{window-title} ~= 'Google Chrome - Aditya$'"
+run = 'move-node-to-workspace 3'
+
+[[on-window-detected]]
+if = 'test %{app-bundle-id} = com.mosyle.macos.selfservice.business'
+run = 'move-node-to-workspace 4'
+
+[[on-window-detected]]
+if = 'test %{app-bundle-id} = com.metrolist.desktop'
+run = 'move-node-to-workspace 5'
 
 [mode.main.binding]
 # Apps
-alt-enter = 'exec-and-forget open -na kitty'
+alt-enter = 'exec-and-forget open -b so.stencil.tern'
 
 # Window actions
 alt-q = 'close'

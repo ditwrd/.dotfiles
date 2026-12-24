@@ -35,8 +35,9 @@ in {
     ".config/herdr/plugins/config".source = link "herdr/plugins/config";
     "${ternDir}/settings.json".source = link "tern/settings.json";
     "${ternDir}/plugins".source = link "tern/plugins";
-    "${ternDir}/clawdi/settings.json".source = link "tern/clawdi/settings.json";
-    "${ternDir}/clawdi/pattern.json".source = link "tern/clawdi/pattern.json";
+    # Whole directory: Tern replaces clawdi/settings.json by rename, which
+    # would turn a file symlink into a regular file and block the next switch.
+    "${ternDir}/clawdi".source = link "tern/clawdi";
     ".omp/agent/config.yml".source = link "omp/config.yml";
     ".omp/agent/mcp.json".source = link "omp/mcp.json";
     ".omp/agent/commands".source = link "omp/commands";

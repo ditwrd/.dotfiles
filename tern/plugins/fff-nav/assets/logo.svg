@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img">
+  <title>fff-nav</title>
+  <rect width="512" height="512" rx="112" fill="#201f25"/>
+  <g fill="none" stroke="#ece9e2" stroke-width="40">
+    <path d="M243 105H207A100 100 0 0 0 107 205V425M107 213H179"/>
+    <path d="M343 157H307A100 100 0 0 0 207 257V425M207 265H279"/>
+    <path d="M443 209H407A100 100 0 0 0 307 309V425M307 317H379" stroke="#ffb938"/>
+  </g>
+</svg>

@@ -47,4 +47,8 @@ in {
   # and a /nix/store path is read-only.  The resolved target is stable across
   # switches, so the watcher is not re-pointed on every activation.
   home.file.".config/karabiner".source = link "karabiner";
+
+  # AeroSpace errors out if both ~/.aerospace.toml and
+  # ~/.config/aerospace/aerospace.toml exist, so link only the former.
+  home.file.".aerospace.toml".source = link "aerospace/aerospace.toml";
 }

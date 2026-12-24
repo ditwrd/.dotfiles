@@ -162,6 +162,7 @@ function M.collect(cx: any): { model.Entry }
 				focused = pane.focused == true,
 				busy = pane.busy == true,
 				host_down = remote_down[pane.pane],
+				remote = remote[pane.pane] ~= nil,
 				at_prompt = if type(pane.at_prompt) == "boolean" then pane.at_prompt else nil,
 				command = command_of(pane, launched),
 				last_status = last_status_of(pane),

@@ -18,6 +18,7 @@ export type Entry = {
 	focused: boolean,
 	busy: boolean,
 	host_down: string?, -- connection state of a remote host that is not "connected"; nil otherwise
+	remote: boolean?, -- pane lives on another host, so its cwd is not a path on this machine
 	at_prompt: boolean?, -- nil = unknown (dir entries, or no shell integration)
 	command: string, -- what runs in the pane: running line, else launch command; "" if none
 	last_status: number?, -- exit status of the last command, when idle at a prompt and not 0

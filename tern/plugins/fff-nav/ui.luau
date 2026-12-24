@@ -22,11 +22,13 @@ type Row = {
 	tab: boolean,
 	current: boolean,
 	crumb: string,
+	last: boolean,
+	cont: boolean,
 }
 
--- Footer hints, one kbd key and its label each.
+-- Footer hints for panes mode, used when the model sends none. One kbd key and its label each.
 local HINTS = {
-	{ keys = "^v", label = "move" },
+	{ keys = "↑↓", label = "move" },
 	{ keys = "↵", label = "open" },
 	{ keys = "ctrl+b", label = "pin" },
 	{ keys = "esc", label = "close" },
@@ -41,6 +43,17 @@ local TIPS = {
 	{ keys = "/api", note = "panes whose directory matches api" },
 }
 
+-- Mode tabs in display order. The chord text is shown on each tab; the keys are bound in the mount.
+local MODES: { { id: string, name: string, chord: string, key: string } } = {
+	{ id = "panes", name = "panes", chord = "^g", key = "m_panes" },
+	{ id = "worktrees", name = "worktrunk", chord = "^t", key = "m_worktrees" },
+	{ id = "prs", name = "prs", chord = "^p", key = "m_prs" },
+	{ id = "jira", name = "jira", chord = "^j", key = "m_jira" },
+}
+
+-- Input placeholder when the model sends none: today's text.
+local DEFAULT_PLACEHOLDER = "terminal name, /cwd, @session, !program"
+
 local payloads: { [string]: string } = {}
 local row_keys: { string } = {}
 
@@ -51,6 +64,12 @@ local last_sigs: { string } = {}
 local last_sel = 0
 local last_query: string? = nil
 local last_count: string? = nil
+local last_mode: string? = nil
+local last_placeholder: string? = nil
+local last_hints_sig: string? = nil
+local last_bar_text: string? = nil
+local last_bar_kind: string? = nil
+local hint_keys: { string } = {}
 
 local function segs_sig(segs: { Seg }): string
 	local out: { string } = {}
@@ -66,6 +85,7 @@ local function row_sig(row: Row): string
 		row.secondary, row.detail, row.status, tostring(row.busy), tostring(row.offline),
 		tostring(row.pinned), tostring(row.more), tostring(row.header), tostring(row.tab),
 		tostring(row.current), row.crumb,
+		tostring(row.last), tostring(row.cont),
 	}, "\2")
 end
 
@@ -84,11 +104,15 @@ local function render_segs(ui: any, parent: string, segs: { Seg })
 	end
 end
 
+local function flags_class(row: Row): string
+	return (if row.last then " fff-last" else "") .. (if row.cont then " fff-cont" else "")
+end
+
 -- Group and tab header rows. Headers are not bound, so clicks do nothing.
 local function render_header(ui: any, rk: string, row: Row)
 	ui.el(rk, "list", "li")
 	ui.attr(rk, "role", "presentation")
-	ui.classes(rk, (if row.tab then "fff-tab" else "fff-group") .. " fff-d" .. tostring(row.depth))
+	ui.classes(rk, (if row.tab then "fff-tab" else "fff-group") .. " fff-d" .. tostring(row.depth) .. flags_class(row))
 	ui.el(rk .. "g", rk, "span")
 	ui.classes(rk .. "g", "fff-gut")
 	ui.el(rk .. "n", rk, "span")
@@ -102,7 +126,7 @@ local function render_header(ui: any, rk: string, row: Row)
 end
 
 local function row_class(row: Row, selected: boolean): string
-	return (if selected then "fff-row fff-sel" else "fff-row") .. (if row.offline then " fff-off" else "") .. " fff-d" .. tostring(row.depth)
+	return (if selected then "fff-row fff-sel" else "fff-row") .. (if row.offline then " fff-off" else "") .. " fff-d" .. tostring(row.depth) .. flags_class(row)
 end
 
 local function render_row(ui: any, rk: string, row: Row, selected: boolean)
@@ -170,13 +194,18 @@ local function render_row(ui: any, rk: string, row: Row, selected: boolean)
 	end
 end
 
--- Empty list: the no-results message with tips, or a plain note when the
+-- Empty list: the model's own text when it sends some (worktrunk and PR
+-- modes), else the no-results message with tips, or a plain note when the
 -- query is empty and there are no panes at all.
-local function render_empty(ui: any, query: string)
+local function render_empty(ui: any, query: string, text: string)
 	ui.el("empty", "list", "li")
 	ui.attr("empty", "role", "presentation")
 	ui.classes("empty", "fff-empty")
 	add_key("empty")
+	if text ~= "" then
+		ui.text("empty", text)
+		return
+	end
 	if query == "" then
 		ui.text("empty", "No panes to show")
 		return
@@ -202,11 +231,111 @@ local function render_empty(ui: any, query: string)
 	end
 end
 
+-- Footer hints, rebuilt only when they change. Removing a hint key also drops
+-- its children.
+local function hint_sig(hints: { { keys: string, label: string } }): string
+	local out: { string } = {}
+	for _, hint in hints do
+		table.insert(out, hint.keys .. "\1" .. hint.label)
+	end
+	return table.concat(out, "\2")
+end
+
+local function sync_hints(ui: any, hints: { { keys: string, label: string } })
+	local sig = hint_sig(hints)
+	if sig == last_hints_sig then
+		return
+	end
+	last_hints_sig = sig
+	for _, k in hint_keys do
+		ui.remove(k)
+	end
+	hint_keys = {}
+	for i, hint in ipairs(hints) do
+		local hk = "h" .. tostring(i)
+		table.insert(hint_keys, hk)
+		ui.el(hk, "foot", "span")
+		ui.classes(hk, "fff-hint")
+		ui.el(hk .. "k", hk, "span")
+		ui.classes(hk .. "k", "fff-kbd")
+		ui.text(hk .. "k", hint.keys)
+		ui.el(hk .. "l", hk, "span")
+		ui.text(hk .. "l", hint.label)
+	end
+end
+
+-- Mode tabs and placeholder. A nil mode hides the tab strip; the placeholder falls back to today's text.
+local function sync_head(ui: any, model: any)
+	local mode: string? = model.mode
+	if mode ~= last_mode then
+		last_mode = mode
+		if mode == nil then
+			ui.classes("modes", "fff-modes fff-modes-off")
+		else
+			ui.classes("modes", "fff-modes")
+			for _, m in MODES do
+				ui.classes(m.key, if m.id == mode then "fff-modetab fff-on" else "fff-modetab")
+			end
+		end
+	end
+	local placeholder: string = model.placeholder or DEFAULT_PLACEHOLDER
+	if placeholder ~= last_placeholder then
+		ui.attr("q", "placeholder", placeholder)
+		last_placeholder = placeholder
+	end
+end
+
+-- The bar above the footer. A confirm strip takes the accent; info stays
+-- muted. Empty text hides it.
+local function sync_bar(ui: any, model: any)
+	local text: string = model.bar_text or ""
+	local kind: string = model.bar_kind or ""
+	if text == last_bar_text and kind == last_bar_kind then
+		return
+	end
+	last_bar_text = text
+	last_bar_kind = kind
+	if text == "" then
+		ui.classes("bar", "fff-bar fff-bar-off")
+		ui.text("bar", "")
+		return
+	end
+	ui.classes("bar", if kind == "confirm" then "fff-bar fff-bar-confirm" else "fff-bar fff-bar-info")
+	ui.text("bar", text)
+end
+
 local function scroll_to(ui: any, target: string)
 	-- After the rebuild, so layout has settled.
 	ui.after(0, function(u: any)
 		u.scroll_into_view(target, "nearest")
 	end, "scroll")
+end
+
+-- One backward pass marks the last sibling at depth 1 and 2, and the depth-2 continuation.
+-- `more` rows are skipped: they draw no row and take no flags.
+local function mark_siblings(rows: { Row })
+	local later1 = false
+	local later2 = false
+	for i = #rows, 1, -1 do
+		local row = rows[i]
+		if not row.more then
+			if row.depth == 0 then
+				later1 = false
+				later2 = false
+				row.last = false
+				row.cont = false
+			elseif row.depth == 1 then
+				row.last = not later1
+				row.cont = false
+				later1 = true
+				later2 = false
+			elseif row.depth == 2 then
+				row.last = not later2
+				row.cont = later1
+				later2 = true
+			end
+		end
+	end
 end
 
 local function sync(ui: any, model: any)
@@ -220,7 +349,11 @@ local function sync(ui: any, model: any)
 		ui.text("count", count)
 		last_count = count
 	end
+	sync_head(ui, model)
+	sync_bar(ui, model)
+	sync_hints(ui, model.hints or HINTS)
 	local rows: { Row } = model.rows or {}
+	mark_siblings(rows)
 	local sigs: { string } = {}
 	local same = #rows > 0 and #rows == #last_rows
 	for i, row in rows do
@@ -259,7 +392,7 @@ local function sync(ui: any, model: any)
 	last_sel = model.selected
 	if #rows == 0 then
 		last_rows = {}
-		render_empty(ui, query)
+		render_empty(ui, query, model.empty or "")
 		return
 	end
 	local selected_key: string? = nil
@@ -289,23 +422,52 @@ return {
 		last_sel = 0
 		last_query = nil
 		last_count = nil
+		last_mode = ""
+		last_placeholder = nil
+		last_hints_sig = nil
+		last_bar_text = nil
+		last_bar_kind = nil
+		hint_keys = {}
 		ui.el("root", "", "section")
 		ui.classes("root", "fff-root")
 		ui.el("card", "root", "div")
 		ui.classes("card", "fff-card fff-z" .. tostring(model.ui_font or 13))
+		ui.el("modes", "card", "div")
+		ui.classes("modes", "fff-modes fff-modes-off")
+		for _, m in MODES do
+			ui.el(m.key, "modes", "span")
+			ui.classes(m.key, "fff-modetab")
+			ui.el(m.key .. "n", m.key, "span")
+			ui.text(m.key .. "n", m.name)
+			ui.el(m.key .. "k", m.key, "span")
+			ui.classes(m.key .. "k", "fff-modekey")
+			ui.text(m.key .. "k", m.chord)
+		end
 		ui.el("head", "card", "div")
 		ui.classes("head", "fff-head")
 		ui.el("glass", "head", "span")
 		ui.classes("glass", "fff-search")
 		ui.el("q", "head", "input")
 		ui.classes("q", "fff-input")
-		ui.attr("q", "placeholder", "terminal name, /cwd, @session, !program")
 		ui.attr("q", "aria-label", "Find a terminal")
 		ui.bind("q", "input")
 		ui.shortcut("q", "up", "up")
 		ui.shortcut("q", "down", "down")
 		ui.shortcut("q", "enter", "activate")
+		ui.shortcut("q", "ctrl+o", "activate")
+		ui.shortcut("q", "shift+enter", "new_space", { label = "Open in new space", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+shift+o", "new_space")
 		ui.shortcut("q", "ctrl+b", "ctrlb", { label = "Pin/unpin selected terminal", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+g", "mode_panes", { label = "Panes mode", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+t", "mode_worktrees", { label = "Worktrunk mode", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+p", "mode_prs", { label = "PRs mode", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+j", "mode_jira", { label = "Jira mode", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+r", "jira_refresh", { label = "Refresh Jira issues", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+y", "jira_type", { label = "Cycle Jira branch type", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+n", "create", { label = "Create branch and switch", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+shift+n", "create_space", { label = "Create branch in new space", category = "fff-nav" })
+		ui.shortcut("q", "ctrl+x", "remove", { label = "Remove worktree", category = "fff-nav" })
+		ui.shortcut("q", "escape", "cancel", { label = "Cancel", category = "fff-nav" })
 		ui.el("count", "head", "span")
 		ui.classes("count", "fff-count")
 		ui.attr("count", "aria-live", "polite")
@@ -313,18 +475,10 @@ return {
 		ui.attr("list", "role", "listbox")
 		ui.attr("list", "aria-label", "Terminals")
 		ui.classes("list", "fff-list")
+		ui.el("bar", "card", "div")
+		ui.classes("bar", "fff-bar fff-bar-off")
 		ui.el("foot", "card", "div")
 		ui.classes("foot", "fff-foot")
-		for i, hint in ipairs(HINTS) do
-			local hk = "h" .. tostring(i)
-			ui.el(hk, "foot", "span")
-			ui.classes(hk, "fff-hint")
-			ui.el(hk .. "k", hk, "span")
-			ui.classes(hk .. "k", "fff-kbd")
-			ui.text(hk .. "k", hint.keys)
-			ui.el(hk .. "l", hk, "span")
-			ui.text(hk .. "l", hint.label)
-		end
 		sync(ui, model)
 		ui.after(0, function(u: any)
 			u.focus("q")

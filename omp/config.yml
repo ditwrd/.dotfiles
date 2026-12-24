@@ -3,14 +3,14 @@ theme:
   dark: titanium
 setupVersion: 3
 modelRoles:
-  advisor: anthropic/claude-opus-5-5:auto
+  advisor: anthropic/claude-opus-5-6:auto
   smol: anthropic/claude-haiku-5-5:auto
   designer: anthropic/claude-opus-5-5:auto
-  slow: anthropic/claude-opus-5-5:auto
+  slow: anthropic/claude-opus-5-6:auto
   tiny: anthropic/claude-haiku-5-5:auto
-  plan: opencode-go/deepseek-v4.1-flash:auto
+  plan: anthropic/claude-opus-5-6:auto
   web: anthropic/claude-haiku-5-5
-  default: anthropic/claude-sonnet-5-5
+  default: anthropic/claude-sonnet-5-6
 defaultThinkingLevel: auto
 statusLine:
   preset: nerd
